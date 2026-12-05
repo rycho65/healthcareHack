@@ -31,7 +31,7 @@ export default function AppHeader() {
         <div>
           <div className="font-semibold">{doctor.name}</div>
           <div className="label">
-            {doctor.label}, {doctor.specialty}
+            {[doctor.label, doctor.specialty].filter(Boolean).join(', ')}
             <button type="button" className="link ml-2" onClick={signOut}>Switch</button>
           </div>
         </div>

@@ -6,15 +6,17 @@ The JSON API the React front end (frontend/) calls. server.mjs mounts it at
 
 Signing in: each browser tab of the front end is one doctor. The front end
 sends that doctor's id in the X-Doctor-Id header on every request (see
-frontend/src/lib/api.js), and requireDoctor() turns it into req.doctor. The
-sign-in page offers the demo doctors (npm run seed:demo); "View as" on a sent
-referral opens Incoming as the specialist, who may be any doctor on file. This
-is a demo stand-in for real logins: there is no password.
+frontend/src/lib/api.js), and requireDoctor() turns it into req.doctor. Any
+doctor on file can sign in: the sign-in page finds them by name (GET
+/api/sign-in/search), and "View as" on a sent referral opens Incoming as the
+specialist. This is a demo stand-in for real logins: there is no password.
 
 ROUTES
 ------
-Signing in (no sign-in needed for demo-doctors):
-GET  /api/demo-doctors                 the doctors the sign-in page offers
+Signing in (no sign-in needed for these two):
+GET  /api/sign-in/search?q=            up to 8 doctors whose name contains q
+                                       (2+ letters), names starting with it first
+GET  /api/demo-doctors                 the demo doctors (npm run seed:demo)
 GET  /api/me                           the signed-in doctor
 
 Referring, with the chat assistant (signed in; see agent.mjs):
@@ -119,6 +121,18 @@ export const api = express.Router();
 // Reads JSON request bodies into req.body (for the POST routes to come).
 api.use(express.json());
 
+// A round picture with the doctor's initials, for doctors without a portrait.
+// "Thara Ali, MD" -> "TA". Returned as a data: URL, so it works as an <img> src.
+function initialsPortrait(name = "") {
+  const words = name.split(",")[0].replace(/^Dr\.?\s+/i, "").trim().split(/\s+/);
+  const letters = (words[0]?.[0] ?? "") + (words.length > 1 ? words.at(-1)[0] : "");
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#d9dce1"/>` +
+    `<text x="32" y="33" text-anchor="middle" dominant-baseline="middle" font-family="system-ui, sans-serif" ` +
+    `font-size="24" font-weight="600" fill="#1c1f24">${letters.toUpperCase().replace(/[^A-Z]/g, "")}</text></svg>`;
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+
 export function publicDoctor(doctor) {
   return {
     id: String(doctor._id),
@@ -127,7 +141,7 @@ export function publicDoctor(doctor) {
     specialty: doctor.specialty,
     clinic: doctor.clinic,
     location: doctor.location,
-    portrait: doctor.portrait,
+    portrait: doctor.portrait || initialsPortrait(doctor.name),
     insurance: doctor.insurance ?? [],
     timezone: doctor.timezone || "America/New_York",
     // Every doctor is booked on the shared calendar (calendar.mjs).
@@ -201,6 +215,23 @@ export async function requireDoctor(req, res, next) {
   req.doctor = doctor;
   next();
 }
+
+// Escapes characters that mean something in a regular expression, so a typed
+// name like "O'Brien (Jr" is matched as plain text.
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+api.get("/sign-in/search", async (req, res) => {
+  const q = text(req.query.q);
+  if (q.length < 2) return res.json([]);
+  const doctors = await Doctor.find({ name: new RegExp(escapeRegex(q), "i") })
+    .sort({ name: 1 })
+    .limit(50)
+    .lean();
+  // Names that start with what was typed come first ("Ry" -> "Ryan" before "Bryant").
+  const starts = (d) => d.name.replace(/^Dr\.?\s+/i, "").toLowerCase().startsWith(q.toLowerCase());
+  doctors.sort((a, b) => Number(starts(b)) - Number(starts(a)));
+  res.json(doctors.slice(0, 8).map((d) => ({ ...publicDoctor(d), institution: d.institution })));
+});
 
 api.get("/demo-doctors", async (req, res) => {
   const doctors = await Doctor.find({ demoLabel: { $exists: true } }).sort({ demoLabel: 1 }).lean();
