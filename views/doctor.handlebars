@@ -6,6 +6,7 @@
   <p><label>Location <input name="location" required></label></p>
   <p><label>Insurance (comma separated) <input name="insurance"></label></p>
   <p><label>Schedule <input name="schedule" placeholder="Mon-Fri 9-5"></label></p>
+  <p><label>Google Calendar ID <input name="calendarId" placeholder="...@group.calendar.google.com" size="50"></label></p>
   <p>
     <label>Network (Ctrl+click for several)<br>
       <select name="network" multiple>
@@ -23,6 +24,7 @@
       <b>{{name}}</b>, {{specialty}}, {{location}}.
       Insurance: {{#each insurance}}{{this}}; {{/each}}
       Schedule: {{schedule}}.
+      {{#if calendarId}}Calendar linked.{{/if}}
       Network: {{#each network}}{{name}}; {{/each}}
       Patients: {{#each patients}}{{name}}; {{/each}}
     </li>

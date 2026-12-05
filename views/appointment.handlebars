@@ -1,0 +1,62 @@
+<h1>Appointments</h1>
+
+<h2>1. Link a doctor's Google Calendar</h2>
+<p>The calendar must be shared with the service account ("Make changes to events").</p>
+<form method="post" action="/doctors/calendar">
+  <p>
+    <label>Doctor
+      <select name="doctorId" required>
+        {{#each allDoctors}}<option value="{{_id}}">{{name}} ({{specialty}}){{#if calendarId}} - linked{{/if}}</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <p><label>Calendar ID <input name="calendarId" required size="60" placeholder="...@group.calendar.google.com"></label></p>
+  <button>Link calendar</button>
+</form>
+
+<h2>2. Request an appointment</h2>
+{{! A GET form: choosing a doctor reloads this page with ?doctorId=... }}
+<form method="get" action="/appointments">
+  <label>Doctor
+    <select name="doctorId">
+      {{#each bookableDoctors}}<option value="{{_id}}" {{#if selected}}selected{{/if}}>{{name}} ({{specialty}})</option>
+      {{else}}<option disabled>No doctor has a calendar linked yet</option>{{/each}}
+    </select>
+  </label>
+  <button>Show open times</button>
+</form>
+
+{{#if chosenDoctor}}
+  <form method="post" action="/appointments">
+    <input type="hidden" name="doctorId" value="{{chosenDoctor._id}}">
+    <p>
+      <label>Patient
+        <select name="patientId" required>
+          {{#each patients}}<option value="{{_id}}">{{name}}</option>
+          {{else}}<option disabled>Add a patient first</option>{{/each}}
+        </select>
+      </label>
+    </p>
+    <p>Open times for {{chosenDoctor.name}}:</p>
+    {{#each slots}}
+      <p><label><input type="radio" name="slot" value="{{value}}" required {{#if @first}}checked{{/if}}> {{label}}</label></p>
+    {{else}}
+      <p>No open times in the next 7 days.</p>
+    {{/each}}
+    <button>Send request to doctor</button>
+  </form>
+{{/if}}
+
+<h2>Requests</h2>
+<ul>
+  {{#each appointments}}
+    <li>
+      <b>{{when}}</b>: {{patientName}} with {{doctorName}}. Status: <b>{{status}}</b>.
+      {{#if links}}
+        Doctor's links: <a href="{{links.confirmUrl}}">confirm</a> | <a href="{{links.declineUrl}}">decline</a>
+      {{/if}}
+    </li>
+  {{else}}
+    <li>None yet.</li>
+  {{/each}}
+</ul>

@@ -1,0 +1,20 @@
+<h1>Appointment request</h1>
+
+{{#if error}}
+  <p>{{error}}</p>
+{{else}}
+  <p>{{patientName}} asked for <b>{{when}}</b> with {{doctorName}}.</p>
+
+  {{#if message}}<p><b>{{message}}</b></p>{{/if}}
+
+  {{#if canAnswer}}
+    {{! The answer is a POST, so a link preview or prefetch that opens the URL
+        cannot confirm or decline by accident. }}
+    <form method="post" action="/appointments/{{id}}/{{decision}}">
+      <input type="hidden" name="token" value="{{token}}">
+      <button>{{buttonLabel}}</button>
+    </form>
+  {{else}}
+    <p>Status: <b>{{status}}</b>.</p>
+  {{/if}}
+{{/if}}

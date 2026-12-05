@@ -40,9 +40,17 @@ import express from "express";
 // express-handlebars is a third-party package that lets Express render
 // .handlebars files (HTML with {{placeholders}}).
 import { engine } from "express-handlebars";
-import { Doctor, Patient, VisitStats, Message, connectToDatabase } from "./db.mjs";
+import { Doctor, Patient, VisitStats, Message, Appointment, connectToDatabase } from "./db.mjs";
+import { getOpenSlots, formatSlot, SlotTakenError } from "./calendar.mjs";
+import {
+  requestAppointmentFor,
+  respondToAppointment,
+  responseLinks,
+  AppointmentLinkError,
+} from "./appointments.mjs";
 
-const PORT = 3000;
+// Set PORT in .env to run on another port, e.g. when 3000 is taken.
+const PORT = Number(process.env.PORT) || 3000;
 const app = express();
 
 // Tell Express to use Handlebars for files in the views/ folder.
@@ -59,6 +67,9 @@ app.use(express.urlencoded({ extended: false }));
 // A multi-select sends nothing, one string, or a list, depending on how many
 // options were picked. Wrapping in [ ] and flattening covers all three.
 const toList = (formValue) => [formValue ?? []].flat();
+
+// True when text has the shape of a MongoDB id, so findById will not throw.
+const mongooseIdOk = (text) => /^[0-9a-f]{24}$/i.test(text);
 
 const splitCommaText = (text = "") =>
   text.split(",").map((part) => part.trim()).filter((part) => part !== "");
@@ -89,6 +100,7 @@ app.post("/doctors", async (req, res) => {
     location: req.body.location,
     insurance: splitCommaText(req.body.insurance),
     schedule: req.body.schedule,
+    calendarId: req.body.calendarId?.trim() || undefined,
     network: toList(req.body.network),
   });
   // Redirecting after a POST means refreshing the page won't submit twice.
@@ -170,6 +182,126 @@ app.get("/messages", async (req, res) => {
 app.post("/messages", async (req, res) => {
   await Message.create({ text: req.body.text });
   res.redirect("/messages");
+});
+
+// ---------- Appointments ----------
+// The flow is described in appointments.mjs. In short: pick a doctor, pick
+// one of their open times, send the request; the doctor answers through the
+// links in the PENDING event on their calendar.
+
+// Link an existing doctor (for example one loaded by npm run seed) to their
+// Google Calendar, so their open times can be looked up.
+app.post("/doctors/calendar", async (req, res) => {
+  await Doctor.updateOne({ _id: req.body.doctorId }, { calendarId: req.body.calendarId.trim() });
+  res.redirect(`/appointments?doctorId=${encodeURIComponent(req.body.doctorId)}`);
+});
+
+app.get("/appointments", async (req, res) => {
+  const [allDoctors, patients, appointments] = await Promise.all([
+    Doctor.find().sort({ name: 1 }).lean(),
+    Patient.find().sort({ name: 1 }).lean(),
+    Appointment.find().sort({ createdAt: -1 }).populate("patient").populate("doctor").lean(),
+  ]);
+
+  const bookableDoctors = allDoctors
+    .filter((doctor) => doctor.calendarId)
+    .map((doctor) => ({ ...doctor, selected: String(doctor._id) === req.query.doctorId }));
+  const chosenDoctor = bookableDoctors.find((doctor) => doctor.selected);
+
+  // Each slot travels through the form as "start|end" in ISO format.
+  let slots = [];
+  if (chosenDoctor) {
+    const open = await getOpenSlots(chosenDoctor, { limit: 15 });
+    slots = open.map((slot) => ({
+      value: `${slot.start.toISOString()}|${slot.end.toISOString()}`,
+      label: formatSlot(slot, chosenDoctor.timezone),
+    }));
+  }
+
+  res.render("appointment", {
+    allDoctors,
+    bookableDoctors,
+    chosenDoctor,
+    patients,
+    slots,
+    appointments: appointments.map((appointment) => ({
+      when: formatSlot(appointment, appointment.doctor?.timezone),
+      patientName: appointment.patient?.name ?? "(deleted patient)",
+      doctorName: appointment.doctor?.name ?? "(deleted doctor)",
+      status: appointment.status,
+      // Shown here so the doctor's side can be tried without opening the calendar.
+      links: appointment.status === "requested" ? responseLinks(appointment) : null,
+    })),
+  });
+});
+
+app.post("/appointments", async (req, res) => {
+  const [start, end] = (req.body.slot ?? "").split("|").map((text) => new Date(text));
+  if (!start || !end || isNaN(start) || isNaN(end)) {
+    return res.status(400).send("Pick one of the open times.");
+  }
+
+  try {
+    await requestAppointmentFor({ patientId: req.body.patientId, doctorId: req.body.doctorId, slot: { start, end } });
+  } catch (error) {
+    if (error instanceof SlotTakenError) {
+      return res.status(409).send("That time was just taken. Go back and pick another.");
+    }
+    throw error;
+  }
+  res.redirect("/appointments");
+});
+
+// Builds the data for the doctor's answer page.
+function responsePage(appointment, decision, token, message) {
+  return {
+    id: appointment._id,
+    decision,
+    token,
+    message,
+    when: formatSlot(appointment, appointment.doctor?.timezone),
+    patientName: appointment.patient?.name ?? "A patient",
+    doctorName: appointment.doctor?.name ?? "the doctor",
+    status: appointment.status,
+    canAnswer: appointment.status === "requested",
+    buttonLabel: decision === "confirm" ? "Confirm this appointment" : "Decline this appointment",
+  };
+}
+
+// The doctor opens this from the link in the calendar event. It only shows
+// a button; the change happens in the POST below.
+app.get("/appointments/:id/:decision", async (req, res) => {
+  const { id, decision } = req.params;
+  if (decision !== "confirm" && decision !== "decline") return res.sendStatus(404);
+
+  const appointment = mongooseIdOk(id)
+    ? await Appointment.findById(id).populate("patient").populate("doctor").lean()
+    : null;
+  if (!appointment || appointment.responseToken !== req.query.token) {
+    return res.status(404).render("appointment-response", { error: new AppointmentLinkError().message });
+  }
+  res.render("appointment-response", responsePage(appointment, decision, req.query.token));
+});
+
+app.post("/appointments/:id/:decision", async (req, res) => {
+  const { id, decision } = req.params;
+  if (decision !== "confirm" && decision !== "decline") return res.sendStatus(404);
+
+  try {
+    const { changed } = await respondToAppointment(id, req.body.token, decision);
+    const appointment = await Appointment.findById(id).populate("patient").populate("doctor").lean();
+    const message = !changed
+      ? "This request was already answered."
+      : decision === "confirm"
+        ? "Confirmed. It is now on your calendar."
+        : "Declined. The hold was removed from your calendar.";
+    res.render("appointment-response", responsePage(appointment, decision, req.body.token, message));
+  } catch (error) {
+    if (error instanceof AppointmentLinkError) {
+      return res.status(404).render("appointment-response", { error: error.message });
+    }
+    throw error;
+  }
 });
 
 // Purpose: start everything in the right order.
