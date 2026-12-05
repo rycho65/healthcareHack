@@ -36,7 +36,7 @@ Doctor
     Represents: one doctor who can send or receive referrals.
     Fields: name, specialty, location, institution, insurance (accepted plans),
             patients (Patient ids), schedule, network (Doctor ids),
-            calendarId, timezone, rating, ratingCount
+            calendarId, timezone, rating, ratingCount, ratingSynthetic
     Why: everything the agent needs to decide whether to refer to this doctor.
          rating and ratingCount come from patients after their visits and
          feed the quality score in schedule/predict.mjs.
@@ -51,13 +51,13 @@ ContactInfo (nested inside Patient)
 Patient
     Represents: one patient being referred.
     Fields: name, insurance, location, contactInfo, doctors (Doctor ids),
-            visitStats (VisitStats ids)
+            visitStats (VisitStats ids), synthetic
     Why: everything the agent needs to match a patient with a doctor.
 
 VisitStats
     Represents: how one visit went.
     Fields: time, success, waitTimeMinutes, distanceMiles, scheduledTime,
-            doctor (Doctor id), bookedAt
+            doctor (Doctor id), bookedAt, synthetic
     Why: a patient collects many of these, so each is its own record and the
          patient only holds pointers to them. doctor says whose office the
          visit was at, so wait times can be averaged per doctor. bookedAt is
@@ -112,6 +112,9 @@ const doctorSchema = new Schema({
   rating: { type: Number, min: 1, max: 5 },
   // How many ratings that average is made of.
   ratingCount: { type: Number, min: 0, default: 0 },
+  // True when rating and ratingCount were made up by scrape/seedSynthetic.mjs
+  // for the demo. Set it to false when the first real rating is saved.
+  ratingSynthetic: Boolean,
 });
 
 // _id: false because this is part of a patient, not a record of its own.
@@ -124,6 +127,8 @@ const patientSchema = new Schema({
   contactInfo: contactInfoSchema,
   doctors: [pointerTo("Doctor")],
   visitStats: [pointerTo("VisitStats")],
+  // True for made-up demo patients created by scrape/seedSynthetic.mjs.
+  synthetic: Boolean,
 });
 
 const visitStatsSchema = new Schema({
@@ -139,6 +144,8 @@ const visitStatsSchema = new Schema({
   doctor: pointerTo("Doctor"),
   // When the appointment was made (not when it takes place).
   bookedAt: Date,
+  // True for made-up demo visits created by scrape/seedSynthetic.mjs.
+  synthetic: Boolean,
 });
 
 const messageSchema = new Schema(
