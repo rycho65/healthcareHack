@@ -75,28 +75,6 @@ export default function SignIn() {
   };
 
   return (
-<<<<<<< HEAD
-    <Page header={<header className="px-6 py-5 md:px-12"><Logo /></header>}>
-      <main className="flex flex-1 flex-col items-center px-6 pt-10 pb-12 text-center md:px-12">
-        <div className="label">Doctor sign-in</div>
-        <h1 className="wide mt-1.5 mb-3 text-h1 leading-[1.1] font-book text-balance md:text-display">Who are you?</h1>
-        <div className="mb-8" />
-
-        <div className="w-full max-w-[560px] text-left">
-          <input
-            className="field text-center"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Start typing your name"
-            aria-label="Your name"
-            role="combobox"
-            aria-expanded={matches.length > 0}
-            aria-controls="sign-in-matches"
-            autoComplete="off"
-            autoFocus
-          />
-=======
     <div className="flex min-h-screen flex-col items-center bg-ground px-6">
       <div className="flex w-full flex-1 flex-col items-center justify-center py-12">
         <Logo />
@@ -104,7 +82,6 @@ export default function SignIn() {
         <form onSubmit={submit} className="sheet mt-8 w-full max-w-[400px] px-8 pt-8 pb-9" noValidate>
           <h1 className="text-h2 leading-[1.15] font-demi">Sign in</h1>
           <p className="mt-1.5 text-muted">Welcome back. Sign in to manage your referrals.</p>
->>>>>>> origin/main
 
           <label htmlFor="sign-in-name" className="mt-7 mb-2 block font-semibold">Name</label>
           <div className="relative">
