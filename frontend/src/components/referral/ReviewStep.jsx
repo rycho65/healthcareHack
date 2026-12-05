@@ -1,12 +1,9 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import Page from '../components/Page.jsx';
-import { ReferralHeader } from '../components/Headers.jsx';
-import Avatar from '../components/Avatar.jsx';
-import Choice from '../components/Choice.jsx';
-import { REFERRAL_NO, REFERRER, TIMELINES, TODAY } from '../data/mock.js';
-import { referralText } from '../lib/referral.js';
-import { useReferral } from '../state/flow.jsx';
+import Avatar from '../Avatar.jsx';
+import Choice from '../Choice.jsx';
+import { REFERRAL_NO, REFERRER, TIMELINES, TODAY } from '../../data/mock.js';
+import { referralText } from '../../lib/referral.js';
+import { useReferral } from '../../state/flow.jsx';
 
 // A value the app filled in; tinted blue while "Mark what was filled in" is on.
 function Mark({ on, children }) {
@@ -15,20 +12,19 @@ function Mark({ on, children }) {
 
 // Step 4b: the referral, already filled in. The doctor checks it, sets a
 // recommended timeline if one is needed, and texts the link to the patient.
-export default function ReferralSheet() {
+export default function ReviewStep({ onBack, onSent }) {
   const { flow, patient, who, doctor, cover, update } = useReferral();
-  const navigate = useNavigate();
   const [marks, setMarks] = useState(true);
 
   const note = flow.note || flow.need.reason;
 
   const send = () => {
     update({ doctorId: doctor.id, note, stage: 'sent', slot: null });
-    navigate('/referral/status');
+    onSent();
   };
 
   return (
-    <Page header={<ReferralHeader step={3} />}>
+    <>
       <main className="mx-auto flex w-full max-w-[1344px] flex-wrap items-start justify-center gap-x-12 gap-y-7 px-6 py-4 md:px-12">
         <aside className="max-w-[250px] flex-[1_1_200px] pt-7 text-right">
           <h2 className="text-lead font-semibold">Filled in for you</h2>
@@ -117,10 +113,10 @@ export default function ReferralSheet() {
           </div>
           <button type="button" onClick={send} className="btn-primary mt-[18px] flex w-full">Text the link to {who.first}</button>
           <div className="mt-3.5 text-center">
-            <Link to={'/referral/specialists/' + doctor.id}>Back to {doctor.name}</Link>
+            <button type="button" onClick={onBack} className="link">Back to {doctor.name}</button>
           </div>
         </aside>
       </main>
-    </Page>
+    </>
   );
 }

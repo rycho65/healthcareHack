@@ -1,13 +1,13 @@
 import { Link } from 'react-router';
-import Page from '../components/Page.jsx';
-import { ReferralHeader } from '../components/Headers.jsx';
-import ReferralLine from '../components/ReferralLine.jsx';
-import { DAYS, REFERRAL_NO, REFERRER } from '../data/mock.js';
-import { useReferral } from '../state/flow.jsx';
+import ReferralLine from '../ReferralLine.jsx';
+import { DAYS, REFERRAL_NO, REFERRER } from '../../data/mock.js';
+import { useReferral } from '../../state/flow.jsx';
 
 // Steps 5 to 8, as the referring doctor sees them: text sent, the patient
 // picks a time, the specialist approves it, confirmation and reminder go out.
-export default function Status() {
+// The status pop-up on the Refer a patient page. The demo links open the
+// patient's phone page in a new tab; the tabs stay in step through localStorage.
+export default function StatusView({ onClose }) {
   const { who, doctor, slot, slotText, stage, update } = useReferral();
 
   const n = stage === 'approved' ? 2 : stage === 'picked' ? 1 : 0;
@@ -29,7 +29,7 @@ export default function Status() {
   const again = () => update({ stage: 'sent', slot: null });
 
   return (
-    <Page header={<ReferralHeader step={4} exitLabel="Done" />}>
+    <>
       <main className="flex w-full flex-col items-center px-6 pt-9 pb-6 text-center md:px-12">
         <div className="label">Referral {REFERRAL_NO}</div>
         <h1 className="wide mt-1.5 mb-2.5 text-h1 leading-[1.1] font-book text-balance md:text-display">{headline}</h1>
@@ -68,22 +68,21 @@ export default function Status() {
 
         {/* Demo shortcuts to the other two people's screens. */}
         <div className="mt-9 flex min-h-12 flex-wrap items-center justify-center gap-7">
-          {n === 0 && <Link className="btn-ghost" to="/patient/pick">Demo: open {who.first}'s phone to pick a time</Link>}
+          {n === 0 && <Link className="btn-ghost" to="/patient/pick" target="_blank">Demo: open {who.first}'s phone to pick a time</Link>}
           {n === 1 && (
             <>
-              <Link className="btn-ghost" to="/specialist/referrals">Demo: open {doctor.name}'s screen to approve</Link>
+              <Link className="btn-ghost" to="/incoming">Demo: open {doctor.name}'s incoming patients</Link>
               <button type="button" className="link" onClick={again}>Ask {who.first} for another time</button>
             </>
           )}
           {n === 2 && (
             <>
-              <Link className="btn-ghost" to="/patient/texts">See the texts {who.first} gets</Link>
-              <Link to="/" className="font-medium">Back to today</Link>
+              <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
               <button type="button" className="link" onClick={again}>Run it again</button>
             </>
           )}
         </div>
       </main>
-    </Page>
+    </>
   );
 }

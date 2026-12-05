@@ -1,11 +1,8 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import Page from '../components/Page.jsx';
-import { ReferralHeader } from '../components/Headers.jsx';
-import Avatar from '../components/Avatar.jsx';
-import Choice from '../components/Choice.jsx';
-import { getSpecialty, needSummary, possessive, searchSpecialists, sortSpecialists } from '../lib/referral.js';
-import { useReferral } from '../state/flow.jsx';
+import Avatar from '../Avatar.jsx';
+import Choice from '../Choice.jsx';
+import { getSpecialty, needSummary, possessive, searchSpecialists, sortSpecialists } from '../../lib/referral.js';
+import { useReferral } from '../../state/flow.jsx';
 
 const SORTS = [
   { value: 'fit', label: 'Best fit', suffix: 'best fit first' },
@@ -17,9 +14,9 @@ const COLS =
   'grid grid-cols-[40px_56px_minmax(240px,2.3fr)_84px_minmax(80px,.8fr)_minmax(96px,.9fr)_minmax(120px,1fr)_minmax(88px,.8fr)_104px] items-center gap-x-4 px-7 py-[11px] text-center';
 
 // Step 3: the ranked list. Best fit first, with the closest and the soonest marked.
-export default function Specialists() {
+// onOpen(id) shows one specialist; onBack returns to the patient step.
+export default function SpecialistsStep({ onOpen, onBack }) {
   const { flow, patient, who, update } = useReferral();
-  const navigate = useNavigate();
   const [sort, setSort] = useState('fit');
 
   const spec = getSpecialty(flow.need.specialty);
@@ -29,15 +26,15 @@ export default function Specialists() {
 
   const open = (doctor) => {
     update({ doctorId: doctor.id, stage: 'draft', slot: null });
-    navigate('/referral/specialists/' + doctor.id);
+    onOpen(doctor.id);
   };
 
   return (
-    <Page header={<ReferralHeader step={2} />}>
+    <>
       <main className="flex w-full flex-col items-center px-6 pt-1 pb-5 text-center md:px-12">
         <div className="label">
           {needSummary(flow.need, patient)}
-          <Link to="/referral/patient" className="ml-2 font-medium">Change</Link>
+          <button type="button" onClick={onBack} className="link ml-2">Change</button>
         </div>
         <h1 className="wide mt-1 mb-2.5 text-h2 leading-[1.15] font-book text-balance md:text-h1">
           {list.length} {noun} for {who.first}, {SORTS.find((s) => s.value === sort).suffix}
@@ -108,12 +105,12 @@ export default function Specialists() {
             ))}
             {list.length === 0 && (
               <div className="border-t border-line-soft px-7 py-10 text-muted">
-                No one matches yet. <Link to="/referral/patient" className="font-medium">Widen the search</Link>
+                No one matches yet. <button type="button" onClick={onBack} className="link">Widen the search</button>
               </div>
             )}
           </div>
         </div>
       </main>
-    </Page>
+    </>
   );
 }

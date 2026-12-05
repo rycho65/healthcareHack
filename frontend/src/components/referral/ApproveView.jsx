@@ -1,13 +1,13 @@
 import { Link } from 'react-router';
-import Page from '../../components/Page.jsx';
-import { SpecialistHeader } from '../../components/Headers.jsx';
-import ReferralLine from '../../components/ReferralLine.jsx';
+import ReferralLine from '../ReferralLine.jsx';
 import { DAYS, REFERRAL_NO, REFERRER, TIMELINES } from '../../data/mock.js';
 import { useReferral } from '../../state/flow.jsx';
 
 // Step 7, on the specialist's own screen: the specialist (not the referring
 // doctor) confirms that the time the patient picked still works.
-export default function Approve() {
+// The pop-up on the Incoming patients page: the specialist confirms that the
+// time the patient picked still works.
+export default function ApproveView({ onClose }) {
   const { flow, patient, who, doctor, slot, slotText, stage, update } = useReferral();
   const done = stage === 'approved';
   const asked = stage === 'picked';
@@ -20,7 +20,7 @@ export default function Approve() {
       : who.first + ' has not picked a time yet.';
 
   return (
-    <Page header={<SpecialistHeader doctor={doctor} />}>
+    <>
       <main className="flex w-full flex-col items-center px-6 pt-9 pb-6 text-center md:px-12">
         <div className="label">{done ? 'Referral ' + REFERRAL_NO : 'Incoming referral from ' + REFERRER.name}</div>
         <h1 className="wide mt-1.5 mb-2.5 text-h1 leading-[1.1] font-book text-balance md:text-display">{headline}</h1>
@@ -64,10 +64,10 @@ export default function Approve() {
               </button>
             </>
           )}
-          {!asked && !done && <Link className="btn-ghost" to="/patient/pick">Demo: open {who.first}'s phone to pick a time</Link>}
-          {done && <Link className="btn-ghost" to="/referral/status">Demo: back to {REFERRER.name}'s screen</Link>}
+          {!asked && !done && <Link className="btn-ghost" to="/patient/pick" target="_blank">Demo: open {who.first}'s phone to pick a time</Link>}
+          {done && <button type="button" className="btn-ghost" onClick={onClose}>Close</button>}
         </div>
       </main>
-    </Page>
+    </>
   );
 }

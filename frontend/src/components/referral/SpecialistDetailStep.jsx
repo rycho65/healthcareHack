@@ -1,10 +1,7 @@
-import { Link, useParams } from 'react-router';
-import Page from '../components/Page.jsx';
-import { ReferralHeader } from '../components/Headers.jsx';
-import Avatar from '../components/Avatar.jsx';
-import { DAYS, REFERRER } from '../data/mock.js';
-import { coverage, firstOpening, getDoctor, possessive, searchSpecialists } from '../lib/referral.js';
-import { useReferral } from '../state/flow.jsx';
+import Avatar from '../Avatar.jsx';
+import { DAYS, REFERRER } from '../../data/mock.js';
+import { coverage, firstOpening, getDoctor, possessive, searchSpecialists } from '../../lib/referral.js';
+import { useReferral } from '../../state/flow.jsx';
 
 function Stat({ value, unit, caption }) {
   return (
@@ -20,8 +17,7 @@ function Stat({ value, unit, caption }) {
 
 // Step 4: one specialist. The open times are read-only here: the patient
 // picks the time after the text, and the specialist approves it.
-export default function SpecialistDetail() {
-  const { id } = useParams();
+export default function SpecialistDetailStep({ id, onBack, onNext }) {
   const ref = useReferral();
   const { flow, patient, who } = ref;
   const doctor = getDoctor(id, flow.schedules) || ref.doctor;
@@ -32,7 +28,7 @@ export default function SpecialistDetail() {
   const from = flow.need.origin === 'clinic' ? 'your clinic' : possessive(who.first) + ' home';
 
   return (
-    <Page header={<ReferralHeader step={2} />}>
+    <>
       <main className="flex w-full flex-1 flex-col items-center px-6 pb-3 text-center md:px-12">
         {/* referring doctor, patient, specialist */}
         <div className="grid w-full max-w-[720px] grid-cols-[110px_1fr_110px_1fr_124px] items-center justify-items-center">
@@ -101,12 +97,12 @@ export default function SpecialistDetail() {
         </div>
 
         <div className="mt-auto flex w-full flex-wrap items-center justify-between gap-6 pt-4">
-          <Link to="/referral/specialists" className="font-medium">Back to the list</Link>
-          <Link to="/referral/review" className="btn-primary" onClick={() => ref.update({ doctorId: doctor.id })}>
+          <button type="button" onClick={onBack} className="link">Back to the list</button>
+          <button type="button" className="btn-primary" onClick={() => { ref.update({ doctorId: doctor.id }); onNext(); }}>
             Refer {who.name} to {doctor.name}
-          </Link>
+          </button>
         </div>
       </main>
-    </Page>
+    </>
   );
 }

@@ -1,11 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import Page from '../components/Page.jsx';
-import { ReferralHeader } from '../components/Headers.jsx';
-import Choice from '../components/Choice.jsx';
-import { PATIENTS, SPECIALTIES } from '../data/mock.js';
-import { funnel, getSpecialty, person, possessive, searchSpecialists } from '../lib/referral.js';
-import { BLANK_PATIENT, useFlow } from '../state/flow.jsx';
+import Choice from '../Choice.jsx';
+import { PATIENTS, SPECIALTIES } from '../../data/mock.js';
+import { funnel, getSpecialty, person, possessive, searchSpecialists } from '../../lib/referral.js';
+import { BLANK_PATIENT, useFlow } from '../../state/flow.jsx';
 
 const DISTANCES = [
   { value: 2, label: '2 miles' },
@@ -35,10 +32,9 @@ function Field({ label, value, onChange, placeholder, type = 'text', autoComplet
   );
 }
 
-// Step 2: who the referral is for and what they need.
-export default function PatientForm() {
+// Step 1 of the New referral pop-up: who the referral is for and what they need.
+export default function PatientStep({ onNext }) {
   const { flow, updatePatient, updateNeed, update } = useFlow();
-  const navigate = useNavigate();
   const [listOpen, setListOpen] = useState(false);
 
   const { patient, need } = flow;
@@ -64,7 +60,7 @@ export default function PatientForm() {
     e.preventDefault();
     if (!ready) return;
     update({ doctorId: null, stage: 'draft', slot: null });
-    navigate('/referral/specialists');
+    onNext();
   };
 
   // One thin bar per specialist on file, coloured by how far it gets.
@@ -82,9 +78,8 @@ export default function PatientForm() {
   const openLabel = 'open within ' + WITHIN.find((w) => w.value === need.withinDays).label.toLowerCase();
 
   return (
-    <Page header={<ReferralHeader step={1} />}>
+    <>
       <form onSubmit={submit} className="flex w-full flex-col items-center px-6 pt-1 pb-5 md:px-12">
-        <div className="label">New referral</div>
         <h1 className="wide mt-1 mb-[22px] text-center text-h2 leading-[1.15] font-book text-balance md:text-h1">
           Who is it for, and what do they need?
         </h1>
@@ -198,6 +193,6 @@ export default function PatientForm() {
               : 'Show the ' + f.open + ' ' + (f.open === 1 ? spec.plural.replace(/s$/, '') : spec.plural)}
         </button>
       </form>
-    </Page>
+    </>
   );
 }
