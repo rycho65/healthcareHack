@@ -1,7 +1,8 @@
 import { Link } from 'react-router';
 import Page from '../components/Page.jsx';
 import AppHeader from '../components/Headers.jsx';
-import { REFERRER, TODAY } from '../data/mock.js';
+import { TODAY } from '../data/mock.js';
+import { useSession } from '../state/session.jsx';
 
 const CHOICES = [
   {
@@ -19,12 +20,13 @@ const CHOICES = [
 // The home page: a way into each of the other two pages, which the header
 // menu also links to.
 export default function Home() {
+  const { doctor } = useSession();
   return (
     <Page header={<AppHeader />}>
       <main className="flex flex-1 flex-col items-center px-6 pt-10 pb-12 text-center md:px-12">
         <div className="label">{TODAY.label}</div>
         <h1 className="wide mt-1.5 mb-10 text-h1 leading-[1.1] font-book text-balance md:text-display">
-          Good evening, {REFERRER.name}.
+          Good evening, {doctor.name}.
         </h1>
 
         <div className="grid w-full max-w-[880px] gap-6 sm:grid-cols-2">

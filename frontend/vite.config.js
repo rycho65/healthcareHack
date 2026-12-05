@@ -4,6 +4,12 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Send API calls to the Express server, which runs separately (npm start).
-  server: { proxy: { '/api': 'http://127.0.0.1:3000' } },
+  server: {
+    // Requests to /api go to the backend (npm start in the project folder), so
+    // the front end can call fetch('/api/...') without naming another port.
+    // Set API_URL to point somewhere else, e.g. API_URL=http://localhost:3100.
+    proxy: {
+      '/api': process.env.API_URL || 'http://127.0.0.1:3000',
+    },
+  },
 });

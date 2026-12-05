@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import Page from '../components/Page.jsx';
 import Header from '../components/Headers.jsx';
-import { Initials } from '../components/Avatar.jsx';
+import Avatar, { Initials } from '../components/Avatar.jsx';
 import Choice from '../components/Choice.jsx';
 import Modal from '../components/Modal.jsx';
 import { TIMELINES } from '../data/mock.js';
 import { api } from '../lib/api.js';
+import { groupByDay, slotLabel } from '../lib/format.js';
 import { person } from '../lib/referral.js';
 
 const DISTANCES = [
@@ -18,6 +19,42 @@ const BLANK = { name: '', phone: '', insurance: '', location: '' };
 
 // "Marwah Abdalla, MD" -> "MA"
 const initials = (name) => person({ name: name.split(',')[0] }).initials;
+
+// The doctor's portrait when there is one (the demo doctors), else initials.
+function Face({ doctor, size }) {
+  return doctor.portrait ? <Avatar src={doctor.portrait} size={size} /> : <Initials text={initials(doctor.name)} size={size} />;
+}
+
+// The doctor's real open times from their Google Calendar, a few days' worth.
+function OpenTimes({ doctor }) {
+  const [slots, setSlots] = useState(null); // null while loading
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api('/doctors/' + doctor.id + '/slots', { signal: controller.signal })
+      .then(setSlots)
+      .catch(() => { if (!controller.signal.aborted) setSlots([]); });
+    return () => controller.abort();
+  }, [doctor.id]);
+
+  if (!doctor.hasCalendar) {
+    return <p className="mt-2 text-small text-accent-ink">{doctor.name}'s calendar is not linked, so the patient cannot pick a time online yet.</p>;
+  }
+  if (slots === null) return <p className="mt-2 text-small text-muted">Checking {doctor.name}'s calendar...</p>;
+  const days = groupByDay(slots, doctor.timezone).slice(0, 5);
+  if (days.length === 0) return <p className="mt-2 text-small text-muted">No open times in the next two weeks.</p>;
+  return (
+    <div className="mt-2 grid grid-cols-5 gap-2 text-center">
+      {days.map((d) => (
+        <div key={d.key}>
+          <div className="border-b border-line pb-1 text-small font-semibold">{d.dow} {d.date}</div>
+          {d.slots.slice(0, 6).map((t) => <div key={t.start} className="mt-1 text-small">{t.time}</div>)}
+          {d.slots.length > 6 && <div className="mt-1 text-small text-faint">+{d.slots.length - 6} more</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function Field({ label, value, onChange, type = 'text' }) {
   return (
@@ -35,6 +72,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
   const [timeline, setTimeline] = useState(TIMELINES[1]);
   const [status, setStatus] = useState('editing'); // editing | sending | sent
   const [error, setError] = useState('');
+  const [referral, setReferral] = useState(null); // the saved referral
 
   const set = (key) => (value) => setPatient((p) => ({ ...p, [key]: value }));
   const ready = Object.values(patient).every((v) => v.trim());
@@ -42,7 +80,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
 
   const choose = (p) => setPatient({
     name: p.name,
-    phone: p.contactInfo?.phone || '',
+    phone: p.phone || '',
     insurance: options.insurances.includes(p.insurance) ? p.insurance : '',
     location: p.location || '',
   });
@@ -53,7 +91,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
     setStatus('sending');
     setError('');
     try {
-      await api('/referrals', { body: { ...patient, reason, timeline, doctorId: doctor._id } });
+      setReferral(await api('/referrals', { body: { ...patient, reason, timeline, doctorId: doctor.id } }));
       setStatus('sent');
       onSaved();
     } catch (err) {
@@ -64,9 +102,19 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
 
   if (status === 'sent') {
     return (
-      <Modal title="Referral saved" onClose={onClose}>
+      <Modal title="Referral sent" onClose={onClose}>
         <p className="mt-5 text-center text-lead">{patient.name} was referred to {doctor.name}.</p>
-        <button type="button" className="btn-primary mx-auto mt-5 flex" onClick={onClose}>Done</button>
+        <p className="mt-2 text-center text-muted">
+          {referral.text?.sent
+            ? 'We texted ' + person(patient).first + ' a link to pick a time.'
+            : person(patient).first + ' was not texted (' + (referral.text?.reason || 'no text sent') + '). Open their link below instead.'}
+          {' '}Once they pick a time, {doctor.name} sees them in Incoming patients.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-6">
+          {/* Demo: opens the page the patient's text links to, in a new tab. */}
+          <a className="btn-ghost" href={referral.patientPath} target="_blank" rel="noreferrer">Open the patient's link</a>
+          <button type="button" className="btn-primary" onClick={onClose}>Done</button>
+        </div>
       </Modal>
     );
   }
@@ -74,7 +122,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
   return (
     <Modal title={'Refer to ' + doctor.name} onClose={onClose}>
       <div className="mt-4 flex items-center gap-4">
-        <Initials text={initials(doctor.name)} size={56} />
+        <Face doctor={doctor} size={56} />
         <div>
           <div className="font-semibold">{doctor.specialty}{doctor.institution ? ', ' + doctor.institution : ''}</div>
           <div className="label">{doctor.location}{doctor.distanceMiles != null ? ', ' + doctor.distanceMiles + ' mi' : ''}</div>
@@ -82,13 +130,16 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
         </div>
       </div>
 
+      <h3 className="mt-4 font-semibold">Open times</h3>
+      <OpenTimes doctor={doctor} />
+
       <form onSubmit={send} className="mt-4 border-t border-line pt-3 text-center">
         {options.patients.length > 0 && (
           <label className="block">
             <span className="label">Existing patient</span>
-            <select className="field" value="" onChange={(e) => choose(options.patients.find((p) => p._id === e.target.value))}>
+            <select className="field" value="" onChange={(e) => choose(options.patients.find((p) => p.id === e.target.value))}>
               <option value="" disabled>Choose to fill in the form</option>
-              {options.patients.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+              {options.patients.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
         )}
@@ -127,7 +178,8 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
   );
 }
 
-// Filter doctors from the database, then click one to refer.
+// Filter doctors from the database, then click one to refer. Distances are
+// from the signed-in doctor's clinic unless an address is searched.
 export default function Refer() {
   const [options, setOptions] = useState({ specialties: [], insurances: [], patients: [] });
   const [specialty, setSpecialty] = useState('Cardiology');
@@ -184,28 +236,33 @@ export default function Refer() {
           />
           <button type="submit" className="btn-primary">Search</button>
         </form>
-        {address && (
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-5">
-            <span className="label">No farther than</span>
-            <Choice label="No farther than" options={DISTANCES} value={maxMiles} onChange={setMaxMiles} />
-          </div>
-        )}
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-x-5">
+          <span className="label">No farther than</span>
+          <Choice label="No farther than" options={DISTANCES} value={maxMiles} onChange={setMaxMiles} />
+        </div>
 
         {error && <p role="alert" className="mt-5 font-medium text-accent-ink">{error}</p>}
         {!error && !result && <p className="mt-5 text-muted">Loading doctors...</p>}
         {!error && result && (
           <>
-            <div className="label mt-4">Showing {result.doctors.length} of {result.total}</div>
+            <div className="label mt-4">
+              Showing {result.doctors.length} of {result.total}, distances from {address || 'your clinic'}. Doctors you can book online come first.
+            </div>
             <ul className="sheet mt-2 w-full max-w-[860px]">
               {result.doctors.map((d) => (
-                <li key={d._id} className="border-t border-line-soft first:border-t-0">
+                <li key={d.id} className="border-t border-line-soft first:border-t-0">
                   <button type="button" onClick={() => setSelected(d)} className="flex w-full items-center gap-4 px-6 py-3 text-left text-ink hover:bg-[#f5f7fa]">
-                    <Initials text={initials(d.name)} size={44} />
+                    <Face doctor={d} size={44} />
                     <span className="min-w-0 flex-1">
                       <span className="block text-lead font-semibold">{d.name}</span>
                       <span className="label block truncate">{d.institution ? d.institution + ', ' : ''}{d.location}</span>
                     </span>
-                    {d.distanceMiles != null && <span className="font-semibold whitespace-nowrap">{d.distanceMiles} mi</span>}
+                    <span className="text-right whitespace-nowrap">
+                      {d.distanceMiles != null && <span className="block font-semibold">{d.distanceMiles} mi</span>}
+                      {d.nextOpening
+                        ? <span className="label block text-brand">Next opening {slotLabel(d.nextOpening.start, d.timezone)}</span>
+                        : <span className="label block">{d.hasCalendar ? 'No openings soon' : 'Calendar not linked'}</span>}
+                    </span>
                   </button>
                 </li>
               ))}

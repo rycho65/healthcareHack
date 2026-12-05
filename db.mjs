@@ -16,7 +16,9 @@ Records point at each other by id instead of copying each other's data:
     Patient --visitStats-->    VisitStats
     Appointment --patient-->   Patient
     Appointment --doctor-->    Doctor
-    Referral --patient, doctor--> Patient, Doctor
+    Referral --referringDoctor, doctor--> Doctor
+    Referral --patient-->      Patient
+    Referral --appointment-->  Appointment (once the patient picks a time)
     Message (stands alone for now)
 
 MongoDB gives every record a unique id automatically, in the field "_id"
@@ -36,7 +38,8 @@ Doctor
     Represents: one doctor who can send or receive referrals.
     Fields: name, specialty, location, institution, insurance (accepted plans),
             patients (Patient ids), schedule, network (Doctor ids),
-            calendarId, timezone, rating, ratingCount, ratingSynthetic
+            calendarId, timezone, rating, ratingCount, ratingSynthetic,
+            clinic, portrait, demoLabel
     Why: everything the agent needs to decide whether to refer to this doctor.
          rating and ratingCount come from patients after their visits and
          feed the quality score in schedule/predict.mjs.
@@ -76,6 +79,15 @@ Appointment
     Why: an appointment starts as a request ("requested") that the doctor
          confirms or declines, so its status has to be stored somewhere.
          See appointments.mjs for how it moves between statuses.
+
+Referral
+    Represents: one doctor referring a patient to another doctor.
+    Fields: referringDoctor, doctor (the specialist), patient, reason,
+            timeline, patientToken, appointment
+    Why: a referral exists before any time is picked. The patient opens a
+         link carrying patientToken and picks a time, which creates the
+         Appointment. The referral's status (sent / picked / approved) is
+         read from that appointment; see referrals.mjs.
 */
 
 // mongoose is a third-party library on top of the official MongoDB driver.
@@ -115,6 +127,14 @@ const doctorSchema = new Schema({
   // True when rating and ratingCount were made up by scrape/seedSynthetic.mjs
   // for the demo. Set it to false when the first real rating is saved.
   ratingSynthetic: Boolean,
+  // Practice name, e.g. "Chelsea Primary Care". Shown in the front end.
+  clinic: String,
+  // Picture shown in the front end, as a path it serves, e.g.
+  // "/portraits/feefee_sq.svg".
+  portrait: String,
+  // Set only on the demo doctors ("Doctor A", "Doctor B") that a front-end
+  // session can sign in as. See scrape/seedDemo.mjs.
+  demoLabel: String,
 });
 
 // _id: false because this is part of a patient, not a record of its own.
@@ -154,18 +174,6 @@ const messageSchema = new Schema(
   { timestamps: true },
 );
 
-// A doctor referring a patient to another doctor.
-const referralSchema = new Schema(
-  {
-    patient: { ...pointerTo("Patient"), required: true },
-    doctor: { ...pointerTo("Doctor"), required: true },
-    reason: String,
-    timeline: String,
-    status: { type: String, default: "sent" },
-  },
-  { timestamps: true },
-);
-
 const appointmentSchema = new Schema(
   {
     patient: { ...pointerTo("Patient"), required: true },
@@ -188,6 +196,24 @@ const appointmentSchema = new Schema(
     responseToken: { type: String, required: true },
     // When the doctor confirmed or declined.
     respondedAt: Date,
+  },
+  { timestamps: true },
+);
+
+const referralSchema = new Schema(
+  {
+    referringDoctor: { ...pointerTo("Doctor"), required: true },
+    // The specialist the patient is referred to.
+    doctor: { ...pointerTo("Doctor"), required: true },
+    patient: { ...pointerTo("Patient"), required: true },
+    reason: String,
+    // e.g. "Within 2 weeks"
+    timeline: String,
+    // A random secret in the patient's link. Whoever holds the link can see
+    // this referral and pick a time, so it is long and unguessable.
+    patientToken: { type: String, required: true, unique: true },
+    // Set when the patient picks a time; cleared if the time is given up.
+    appointment: pointerTo("Appointment"),
   },
   { timestamps: true },
 );

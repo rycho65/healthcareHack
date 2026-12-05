@@ -42,9 +42,9 @@ import mongoose from "mongoose";
 // express-handlebars is a third-party package that lets Express render
 // .handlebars files (HTML with {{placeholders}}).
 import { engine } from "express-handlebars";
-import { api } from "./api.mjs";
 import { Doctor, Patient, VisitStats, Message, Appointment, connectToDatabase } from "./db.mjs";
 import { getOpenSlots, formatSlot, SlotTakenError } from "./calendar.mjs";
+import { api } from "./api.mjs";
 import {
   requestAppointmentFor,
   respondToAppointment,
@@ -67,7 +67,7 @@ app.set("views", `${import.meta.dirname}/views`);
 // fields on req.body, keyed by each input's name="..." attribute.
 app.use(express.urlencoded({ extended: false }));
 
-// JSON routes for the React front end (see api.mjs).
+// The JSON API for the React front end (frontend/). See api.mjs.
 app.use("/api", api);
 
 // A multi-select sends nothing, one string, or a list, depending on how many

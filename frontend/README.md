@@ -22,9 +22,14 @@ npm run preview  # serve the production build
 
 ## Backend
 
-The `/refer` page reads and writes MongoDB through the Express API in `api.mjs`.
-Run `npm start` in the project root alongside `npm run dev` here. The other
-pages still use mock data.
+Every page except `/patient/feedback` reads and writes MongoDB through the
+Express JSON API in `api.mjs` (Vite forwards `/api` to `http://127.0.0.1:3000`;
+set `API_URL` to change it). Run `npm start` in the project root alongside
+`npm run dev` here.
+
+Each browser tab signs in as one of the two demo doctors (Dr FeeFee refers,
+Dr RyanAlex receives), created with `npm run seed:demo` in the project root.
+The choice is kept per tab, so two tabs can play both doctors.
 
 ## Pages
 
