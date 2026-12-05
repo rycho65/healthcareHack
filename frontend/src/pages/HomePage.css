@@ -1,0 +1,396 @@
+/* Home page. Plain CSS with its own "rh-" names, so this file and
+   HomePage.jsx can be dropped into any React app as they are.
+   It expects the page font (Mona Sans) to come from the app. */
+
+.rh {
+  --rh-ink: #15181d;
+  --rh-blue: #1b4de4;
+  --rh-orange: #ff7a2e;
+  --rh-glide: cubic-bezier(0.3, 0.7, 0.1, 1);
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  color: var(--rh-ink);
+}
+.rh *,
+.rh *::before,
+.rh *::after {
+  box-sizing: border-box;
+}
+.rh-wrap {
+  width: 100%;
+  max-width: 1208px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* The line under the header. It runs edge to edge. A patient comes in from
+   the left, travels along it and runs off the right side of the page, and the
+   line fills in behind them: the relay. */
+.rh-relay {
+  position: absolute;
+  top: -14px;
+  right: 0;
+  left: 0;
+  z-index: 25;
+  height: 28px;
+  overflow: hidden; /* so the dot leaves the page without a sideways scroll */
+  pointer-events: none;
+}
+.rh-relay::before,
+.rh-relay-fill {
+  position: absolute;
+  top: 13px;
+  right: -14px;
+  left: -14px;
+  height: 2px;
+}
+.rh-relay::before {
+  content: "";
+  background: repeating-linear-gradient(90deg, #8a919c 0 6px, transparent 6px 12px);
+}
+.rh-relay-fill {
+  background: var(--rh-blue);
+  transform-origin: left;
+  animation: rh-fill 7s cubic-bezier(0.3, 0, 0.8, 0.85) infinite;
+}
+.rh-relay-token {
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--rh-ink), 0 0 0 3px rgb(27 77 228 / 0.22);
+  animation: rh-travel 7s cubic-bezier(0.3, 0, 0.8, 0.85) infinite;
+}
+@keyframes rh-travel {
+  0% { left: -14px; }
+  86%, 100% { left: calc(100% + 14px); }
+}
+@keyframes rh-fill {
+  0% { transform: scaleX(0); opacity: 1; }
+  86% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+
+/* The greeting, on a dark band. */
+.rh-band {
+  background: var(--rh-ink);
+  color: #fff;
+}
+.rh-band .rh-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  padding-top: 52px;
+  padding-bottom: 52px;
+  animation: rh-rise 0.7s var(--rh-glide) backwards;
+}
+.rh-date {
+  font-size: 18px;
+  color: rgb(255 255 255 / 0.65);
+}
+.rh-hello {
+  margin: 8px 0 0;
+  font-size: 56px;
+  font-weight: 300;
+  font-stretch: 122%;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.rh-portrait {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: #d9dce1;
+  color: var(--rh-ink);
+  font-size: 36px;
+  font-weight: 600;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 0.16);
+  object-fit: cover;
+}
+
+/* The two boxes. Each one is a single link: click anywhere on it. */
+.rh-boxes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  padding-top: 28px;
+  padding-bottom: 28px;
+}
+.rh-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: clamp(340px, 46vh, 440px);
+  padding: 44px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: #fff;
+  text-decoration: none;
+  transition: transform 0.35s var(--rh-glide), box-shadow 0.35s var(--rh-glide);
+  animation: rh-rise 0.7s var(--rh-glide) backwards;
+}
+.rh-box:hover,
+.rh-box:focus-visible {
+  color: #fff;
+  transform: translateY(-4px);
+}
+.rh-box:focus-visible {
+  outline: 2px solid var(--rh-blue);
+  outline-offset: 4px;
+}
+.rh-box--refer {
+  background: var(--rh-blue);
+  animation-delay: 0.15s;
+}
+.rh-box--refer:hover,
+.rh-box--refer:focus-visible {
+  box-shadow: 0 30px 44px -26px rgb(27 77 228 / 0.85);
+}
+.rh-box--incoming {
+  background: var(--rh-ink);
+  animation-delay: 0.25s;
+}
+.rh-box--incoming:hover,
+.rh-box--incoming:focus-visible {
+  box-shadow: 0 30px 44px -26px rgb(21 24 29 / 0.8);
+}
+.rh-title {
+  position: relative;
+  margin: 0;
+  font-size: 46px;
+  font-weight: 300;
+  font-stretch: 122%;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.rh-desc {
+  position: relative;
+  max-width: 360px;
+  margin: 16px 0 0;
+  font-size: 18px;
+  line-height: 1.45;
+  color: rgb(255 255 255 / 0.85);
+}
+.rh-box--incoming .rh-desc {
+  max-width: 330px;
+}
+.rh-count {
+  position: absolute;
+  top: 36px;
+  right: 44px;
+  text-align: right;
+  color: rgb(255 255 255 / 0.75);
+}
+.rh-count b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 76px;
+  font-weight: 300;
+  font-stretch: 122%;
+  line-height: 0.85;
+  color: var(--rh-orange);
+}
+
+/* The large shape in the corner, centered on the arrow: a disc on the box
+   that sends, a ring on the box that receives. */
+.rh-shape,
+.rh-ripple {
+  position: absolute;
+  right: -94px;
+  bottom: -94px;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+}
+.rh-shape {
+  transition: transform 0.7s var(--rh-glide);
+}
+.rh-box--refer .rh-shape {
+  background: rgb(255 255 255 / 0.13);
+}
+.rh-box--incoming .rh-shape {
+  box-shadow: inset 0 0 0 3px rgb(255 255 255 / 0.2);
+}
+.rh-ripple {
+  opacity: 0;
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.5);
+}
+
+/* Along the bottom: a point, a line, and the arrow in the corner. */
+.rh-go {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+  height: 64px;
+}
+.rh-line {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  background: rgb(255 255 255 / 0.28);
+}
+.rh-box--incoming .rh-line {
+  background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.4) 0 6px, transparent 6px 12px);
+}
+.rh-line::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+}
+.rh-line-fill {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.7s var(--rh-glide);
+}
+.rh-token {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 0.25);
+  opacity: 0;
+}
+.rh-box--incoming .rh-token {
+  background: var(--rh-orange);
+  box-shadow: 0 0 0 4px rgb(255 122 46 / 0.3);
+}
+.rh-arrow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px #fff;
+  transition: background-color 0.25s, color 0.25s;
+}
+.rh-arrow svg {
+  transition: transform 0.35s var(--rh-glide);
+}
+
+/* Hover (or keyboard focus): the line fills, a patient runs along it into
+   the arrow, the corner shape swells and sends out a ripple. */
+.rh-box:hover .rh-shape,
+.rh-box:focus-visible .rh-shape {
+  transform: scale(1.2);
+}
+.rh-box:hover .rh-ripple,
+.rh-box:focus-visible .rh-ripple {
+  animation: rh-ripple 1.6s ease-out infinite;
+}
+.rh-box:hover .rh-line-fill,
+.rh-box:focus-visible .rh-line-fill {
+  transform: scaleX(1);
+}
+.rh-box--incoming .rh-line-fill {
+  display: none;
+}
+.rh-box:hover .rh-token,
+.rh-box:focus-visible .rh-token {
+  animation: rh-run 1.5s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+}
+.rh-box:hover .rh-arrow,
+.rh-box:focus-visible .rh-arrow {
+  background: #fff;
+  color: var(--rh-blue);
+}
+.rh-box--incoming:hover .rh-arrow,
+.rh-box--incoming:focus-visible .rh-arrow {
+  color: var(--rh-ink);
+}
+.rh-box:hover .rh-arrow svg,
+.rh-box:focus-visible .rh-arrow svg {
+  transform: translateX(4px);
+}
+@keyframes rh-run {
+  0% { left: 0; opacity: 0; }
+  12% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+@keyframes rh-ripple {
+  0% { transform: scale(0.25); opacity: 0.9; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+@keyframes rh-rise {
+  0% { transform: translateY(10px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+/* A large display: use the room. */
+@media (min-width: 1700px) and (min-height: 900px) {
+  .rh-wrap { max-width: 1440px; }
+  .rh-hello { font-size: 66px; }
+  .rh-date { font-size: 20px; }
+  .rh-portrait { width: 128px; height: 128px; }
+  .rh-box { padding: 52px; }
+  .rh-title { font-size: 54px; }
+  .rh-desc { max-width: 420px; font-size: 20px; }
+  .rh-count { top: 44px; right: 52px; }
+  .rh-shape, .rh-ripple { right: -116px; bottom: -116px; width: 400px; height: 400px; }
+}
+/* A short window (a small laptop): tighten up so the page fits without scrolling. */
+@media (max-height: 780px) and (min-width: 901px) {
+  .rh-band .rh-wrap { padding-top: 30px; padding-bottom: 30px; }
+  .rh-hello { font-size: 44px; }
+  .rh-portrait { width: 88px; height: 88px; }
+  .rh-boxes { padding-top: 20px; padding-bottom: 20px; }
+  .rh-box { min-height: clamp(240px, 40vh, 440px); padding: 34px; }
+  .rh-title { font-size: 38px; }
+  .rh-desc { margin-top: 12px; font-size: 16px; }
+  .rh-count { top: 28px; right: 34px; }
+  .rh-count b { font-size: 60px; }
+  .rh-shape, .rh-ripple { right: -84px; bottom: -84px; width: 300px; height: 300px; }
+}
+@media (max-width: 900px) {
+  .rh-band .rh-wrap { padding-top: 36px; padding-bottom: 36px; }
+  .rh-hello { font-size: 40px; }
+  .rh-portrait { width: 80px; height: 80px; font-size: 26px; }
+  .rh-boxes { grid-template-columns: 1fr; }
+  .rh-box { min-height: 280px; }
+}
+@media (max-width: 560px) {
+  .rh-hello { font-size: 30px; }
+  .rh-date { font-size: 15px; }
+  .rh-portrait { width: 60px; height: 60px; font-size: 20px; }
+  .rh-box { min-height: 250px; padding: 28px; }
+  .rh-title { font-size: 34px; }
+  .rh-desc { font-size: 16px; }
+  .rh-count { top: 24px; right: 28px; }
+  .rh-count b { font-size: 56px; }
+  .rh-shape, .rh-ripple { right: -70px; bottom: -70px; width: 260px; height: 260px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rh *, .rh *::before, .rh *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .rh-relay-token,
+  .rh-relay-fill { display: none; }
+}
