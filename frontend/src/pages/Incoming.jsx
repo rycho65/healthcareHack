@@ -6,12 +6,14 @@ import Modal from '../components/Modal.jsx';
 import ApproveView from '../components/referral/ApproveView.jsx';
 import { REFERRER } from '../data/mock.js';
 import { useReferral } from '../state/flow.jsx';
+import { useSession } from '../state/session.jsx';
 
 // "Incoming patients", the specialist's side. A patient only shows up here
 // once they have picked an appointment time; referrals still waiting on the
 // patient stay off the list. Opening one shows a pop-up to approve the time.
 export default function Incoming() {
-  const { flow, patient, who, doctor, slotText, stage } = useReferral();
+  const { flow, patient, who, slotText, stage } = useReferral();
+  const { doctor } = useSession();
   const [open, setOpen] = useState(false);
 
   const approved = stage === 'approved';
@@ -22,7 +24,7 @@ export default function Incoming() {
     : { text: 'Asked for ' + slotText + '. Waiting on you.', className: 'font-semibold text-accent-ink' };
 
   return (
-    <Page header={<AppHeader user={{ name: doctor.name, role: doctor.specialty, portrait: doctor.portrait }} />}>
+    <Page header={<AppHeader />}>
       <main className="flex w-full flex-col items-center px-6 pt-8 pb-10 md:px-12">
         <div className="w-full max-w-[1100px]">
           <div className="label">Referred to {doctor.name}</div>

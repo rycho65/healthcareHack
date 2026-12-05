@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router';
 import Logo from './Logo.jsx';
 import Avatar from './Avatar.jsx';
-import { REFERRER } from '../data/mock.js';
+import { useSession } from '../state/session.jsx';
 
 // The three pages of the app. The home page links to the other two as well.
 const PAGES = [
@@ -13,10 +13,11 @@ const PAGES = [
 const navClass = ({ isActive }) =>
   isActive ? 'border-b-2 border-brand pb-1 font-semibold text-ink hover:text-ink' : 'text-muted hover:text-ink';
 
-// One header for every desktop page. `user` is who is signed in: the
-// referring doctor by default, the specialist on the Incoming patients page.
-// The side blocks share the free space equally so the menu sits in the center.
-export default function AppHeader({ user = { name: REFERRER.name, role: REFERRER.specialty, portrait: REFERRER.portrait } }) {
+// One header for every desktop page, showing the doctor this tab is signed in
+// as, with a way to switch. The side blocks share the free space equally so
+// the menu sits in the center.
+export default function AppHeader() {
+  const { doctor, signOut } = useSession();
   return (
     <header className="flex flex-wrap items-center justify-between gap-4 px-6 py-5 md:px-12">
       <Logo className="flex-1 basis-0" />
@@ -27,10 +28,13 @@ export default function AppHeader({ user = { name: REFERRER.name, role: REFERRER
       </nav>
       <div className="flex flex-1 basis-0 items-center justify-end gap-3 text-right">
         <div>
-          <div className="font-semibold">{user.name}</div>
-          <div className="label">{user.role}</div>
+          <div className="font-semibold">{doctor.name}</div>
+          <div className="label">
+            {doctor.label}, {doctor.specialty}
+            <button type="button" className="link ml-2" onClick={signOut}>Switch</button>
+          </div>
         </div>
-        <Avatar src={user.portrait} alt={user.name} />
+        <Avatar src={doctor.portrait} alt={doctor.name} />
       </div>
     </header>
   );

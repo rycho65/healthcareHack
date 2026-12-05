@@ -15,6 +15,7 @@
     "scrape:insurance": "node scrape/scrapeInsurance.mjs",
     "build:data": "node scrape/build.mjs",
     "seed": "node --env-file=.env scrape/seed.mjs",
+    "seed:demo": "node --env-file=.env scrape/seedDemo.mjs",
     "start": "node --env-file=.env server.mjs"
   }
 }

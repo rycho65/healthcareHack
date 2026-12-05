@@ -35,7 +35,7 @@ Doctor
     Represents: one doctor who can send or receive referrals.
     Fields: name, specialty, location, insurance (accepted plans),
             patients (Patient ids), schedule, network (Doctor ids),
-            calendarId, timezone
+            calendarId, timezone, clinic, portrait, demoLabel
     Why: everything the agent needs to decide whether to refer to this doctor.
          calendarId links the doctor's Google Calendar, which calendar.mjs
          reads to find open appointment slots.
@@ -98,6 +98,14 @@ const doctorSchema = new Schema({
   calendarId: String,
   // IANA time zone name. Office hours in calendar.mjs are read in this zone.
   timezone: { type: String, default: "America/New_York" },
+  // Practice name, e.g. "Chelsea Primary Care". Shown in the front end.
+  clinic: String,
+  // Picture shown in the front end, as a path it serves, e.g.
+  // "/portraits/feefee_sq.svg".
+  portrait: String,
+  // Set only on the demo doctors ("Doctor A", "Doctor B") that a front-end
+  // session can sign in as. See scrape/seedDemo.mjs.
+  demoLabel: String,
 });
 
 // _id: false because this is part of a patient, not a record of its own.
