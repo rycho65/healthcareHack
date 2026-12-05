@@ -12,8 +12,28 @@ signed in as. This is a demo stand-in for real logins: there is no password.
 
 ROUTES
 ------
-GET /api/demo-doctors   the doctors a tab can sign in as. No sign-in needed.
-GET /api/me             the signed-in doctor.
+Signing in (no sign-in needed for demo-doctors):
+GET  /api/demo-doctors                 the doctors a tab can sign in as
+GET  /api/me                           the signed-in doctor
+
+Doctor A, referring (signed in):
+GET  /api/specialties                  every specialty on file
+GET  /api/doctors?specialty=&maxMiles= doctors to refer to (bookable, then nearest
+                                       first), with each one's nextOpening
+GET  /api/doctors/:id/slots            a doctor's open times ([] if no calendar)
+GET  /api/patients                     the signed-in doctor's patients
+POST /api/referrals                    { doctorId, patientId | newPatient,
+                                         reason, timeline } -> the referral
+
+Doctor B, receiving (signed in):
+GET  /api/incoming                     referrals to me where a time is picked
+POST /api/incoming/:id/approve         confirm the picked time
+POST /api/incoming/:id/another-time    decline it; the patient picks again
+
+The patient, from their link (no sign-in; the token in the link is the key):
+GET  /api/patient-link/:token          the referral and the open times
+POST /api/patient-link/:token/pick     { start } ask for an open time
+POST /api/patient-link/:token/giveback give the asked-for time back
 
 Errors come back as JSON: { error: "message" } with a matching HTTP status.
 
@@ -26,12 +46,30 @@ requireDoctor(req, res, next)
 
 publicDoctor(doctor)
     Purpose: the fields of a Doctor record the front end needs.
-    Returns: { id, label, name, specialty, clinic, location, portrait }
+    Returns: { id, label, name, specialty, clinic, location, portrait,
+               insurance, timezone, hasCalendar }
+
+doctorReferral(referral) / patientReferral(referral, openSlots)
+    Purpose: what each side of a referral may see. The patient's view leaves
+             out the other doctors' contact details and the tokens.
 */
 
 import express from "express";
 import mongoose from "mongoose";
-import { Doctor } from "./db.mjs";
+import { Doctor, Patient } from "./db.mjs";
+import {
+  ReferralError,
+  approve,
+  createReferral,
+  givebackTime,
+  incomingFor,
+  offerAnotherTime,
+  openSlotsFor,
+  pickTime,
+  referralForPatient,
+  referralStatus,
+  searchDoctors,
+} from "./referrals.mjs";
 
 export const api = express.Router();
 
@@ -47,8 +85,44 @@ export function publicDoctor(doctor) {
     clinic: doctor.clinic,
     location: doctor.location,
     portrait: doctor.portrait,
+    insurance: doctor.insurance ?? [],
+    timezone: doctor.timezone || "America/New_York",
+    hasCalendar: !!doctor.calendarId,
   };
 }
+
+const slotJson = (slot) => ({ start: slot.start.toISOString(), end: slot.end.toISOString() });
+
+function doctorReferral(referral) {
+  const { patient, appointment } = referral;
+  return {
+    id: String(referral._id),
+    status: referralStatus(referral),
+    reason: referral.reason ?? "",
+    timeline: referral.timeline ?? "",
+    referringDoctor: publicDoctor(referral.referringDoctor),
+    doctor: publicDoctor(referral.doctor),
+    patient: { id: String(patient._id), name: patient.name, phone: patient.contactInfo?.phone ?? "", insurance: patient.insurance, location: patient.location },
+    slot: referralStatus(referral) === "sent" ? null : slotJson(appointment),
+    // Where the patient's link opens, for the demo; the front end adds its origin.
+    patientPath: "/patient?r=" + encodeURIComponent(referral.patientToken),
+    createdAt: referral.createdAt,
+  };
+}
+
+function patientReferral(referral, openSlots = []) {
+  const { referringDoctor, doctor, patient, appointment } = referral;
+  const status = referralStatus(referral);
+  return {
+    status,
+    patient: { name: patient.name, insurance: patient.insurance },
+    referringDoctor: { name: referringDoctor.name, clinic: referringDoctor.clinic, portrait: referringDoctor.portrait },
+    doctor: publicDoctor(doctor),
+    slot: status === "sent" ? null : slotJson(appointment),
+    openSlots: openSlots.map(slotJson),
+  };
+}
+
 
 export async function requireDoctor(req, res, next) {
   const id = req.get("X-Doctor-Id");
@@ -72,6 +146,80 @@ api.get("/me", requireDoctor, (req, res) => {
   res.json(publicDoctor(req.doctor));
 });
 
+// ---- Doctor A: referring ----------------------------------------------------
+
+api.get("/specialties", requireDoctor, async (req, res) => {
+  res.json((await Doctor.distinct("specialty")).sort());
+});
+
+api.get("/doctors", requireDoctor, async (req, res) => {
+  const maxMiles = req.query.maxMiles ? Number(req.query.maxMiles) : null;
+  const doctors = await searchDoctors({
+    from: req.doctor.location,
+    specialty: String(req.query.specialty ?? ""),
+    maxMiles: Number.isFinite(maxMiles) ? maxMiles : null,
+    exclude: [req.doctor._id],
+  });
+  // Only doctors with a linked calendar have openings to show; look up just
+  // the first one for each.
+  const list = await Promise.all(
+    doctors.slice(0, 50).map(async (d) => {
+      const [next] = d.calendarId ? await openSlotsFor(d, { limit: 1 }) : [];
+      return { ...publicDoctor(d), clinic: d.clinic || d.institution, distanceMiles: d.distanceMiles, nextOpening: next ? slotJson(next) : null };
+    }),
+  );
+  res.json(list);
+});
+
+api.get("/doctors/:id/slots", requireDoctor, async (req, res) => {
+  const doctor = mongoose.isValidObjectId(req.params.id) ? await Doctor.findById(req.params.id).lean() : null;
+  if (!doctor) return res.status(404).json({ error: "Doctor not found." });
+  res.json((await openSlotsFor(doctor)).map(slotJson));
+});
+
+api.get("/patients", requireDoctor, async (req, res) => {
+  const patients = await Patient.find({ doctors: req.doctor._id }).sort({ name: 1 }).lean();
+  res.json(patients.map((p) => ({ id: String(p._id), name: p.name, phone: p.contactInfo?.phone ?? "", insurance: p.insurance, location: p.location })));
+});
+
+api.post("/referrals", requireDoctor, async (req, res) => {
+  const { doctorId, patientId, newPatient, reason, timeline } = req.body ?? {};
+  const referral = await createReferral({ referringDoctor: req.doctor, doctorId, patientId, newPatient, reason, timeline });
+  res.status(201).json(doctorReferral(referral));
+});
+
+// ---- Doctor B: receiving ----------------------------------------------------
+
+api.get("/incoming", requireDoctor, async (req, res) => {
+  res.json((await incomingFor(req.doctor)).map(doctorReferral));
+});
+
+api.post("/incoming/:id/approve", requireDoctor, async (req, res) => {
+  res.json(doctorReferral(await approve(req.params.id, req.doctor)));
+});
+
+api.post("/incoming/:id/another-time", requireDoctor, async (req, res) => {
+  res.json(doctorReferral(await offerAnotherTime(req.params.id, req.doctor)));
+});
+
+// ---- The patient, from their link -----------------------------------------
+
+api.get("/patient-link/:token", async (req, res) => {
+  const referral = await referralForPatient(req.params.token);
+  if (!referral) return res.status(404).json({ error: "This link is not valid." });
+  const openSlots = referralStatus(referral) === "sent" ? await openSlotsFor(referral.doctor) : [];
+  res.json(patientReferral(referral, openSlots));
+});
+
+api.post("/patient-link/:token/pick", async (req, res) => {
+  res.json(patientReferral(await pickTime(req.params.token, req.body?.start)));
+});
+
+api.post("/patient-link/:token/giveback", async (req, res) => {
+  const referral = await givebackTime(req.params.token);
+  res.json(patientReferral(referral, await openSlotsFor(referral.doctor)));
+});
+
 // Unknown /api routes get JSON, not the HTML 404 page.
 api.use((req, res) => res.status(404).json({ error: `No API route ${req.method} ${req.originalUrl}` }));
 
@@ -79,6 +227,9 @@ api.use((req, res) => res.status(404).json({ error: `No API route ${req.method} 
 // from async handlers automatically. Four parameters mark an error handler.
 // eslint-disable-next-line no-unused-vars
 api.use((error, req, res, next) => {
+  // Problems the person can fix (wrong link, slot taken) carry their own status.
+  if (error instanceof ReferralError) return res.status(error.status).json({ error: error.message });
+  if (error.name === "SlotTakenError") return res.status(409).json({ error: "That time was just taken. Please pick another." });
   console.error(error);
   res.status(500).json({ error: "Something went wrong on the server." });
 });

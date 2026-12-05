@@ -16,6 +16,9 @@ Records point at each other by id instead of copying each other's data:
     Patient --visitStats-->    VisitStats
     Appointment --patient-->   Patient
     Appointment --doctor-->    Doctor
+    Referral --referringDoctor, doctor--> Doctor
+    Referral --patient-->      Patient
+    Referral --appointment-->  Appointment (once the patient picks a time)
     Message (stands alone for now)
 
 MongoDB gives every record a unique id automatically, in the field "_id"
@@ -69,6 +72,15 @@ Appointment
     Why: an appointment starts as a request ("requested") that the doctor
          confirms or declines, so its status has to be stored somewhere.
          See appointments.mjs for how it moves between statuses.
+
+Referral
+    Represents: one doctor referring a patient to another doctor.
+    Fields: referringDoctor, doctor (the specialist), patient, reason,
+            timeline, patientToken, appointment
+    Why: a referral exists before any time is picked. The patient opens a
+         link carrying patientToken and picks a time, which creates the
+         Appointment. The referral's status (sent / picked / approved) is
+         read from that appointment; see referrals.mjs.
 */
 
 // mongoose is a third-party library on top of the official MongoDB driver.
@@ -165,6 +177,24 @@ const appointmentSchema = new Schema(
   { timestamps: true },
 );
 
+const referralSchema = new Schema(
+  {
+    referringDoctor: { ...pointerTo("Doctor"), required: true },
+    // The specialist the patient is referred to.
+    doctor: { ...pointerTo("Doctor"), required: true },
+    patient: { ...pointerTo("Patient"), required: true },
+    reason: String,
+    // e.g. "Within 2 weeks"
+    timeline: String,
+    // A random secret in the patient's link. Whoever holds the link can see
+    // this referral and pick a time, so it is long and unguessable.
+    patientToken: { type: String, required: true, unique: true },
+    // Set when the patient picks a time; cleared if the time is given up.
+    appointment: pointerTo("Appointment"),
+  },
+  { timestamps: true },
+);
+
 // model(name, schema) creates the object that talks to one collection.
 // MongoDB names the collection after it: "Doctor" is stored in "doctors".
 export const Doctor = model("Doctor", doctorSchema);
@@ -172,6 +202,7 @@ export const Patient = model("Patient", patientSchema);
 export const VisitStats = model("VisitStats", visitStatsSchema);
 export const Message = model("Message", messageSchema);
 export const Appointment = model("Appointment", appointmentSchema);
+export const Referral = model("Referral", referralSchema);
 
 // Purpose: connect this program to MongoDB.
 // Input: the MONGODB_URI environment variable (the secret connection string).

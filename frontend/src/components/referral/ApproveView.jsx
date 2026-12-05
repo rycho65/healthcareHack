@@ -1,71 +1,68 @@
 import ReferralLine from '../ReferralLine.jsx';
-import { DAYS, REFERRAL_NO, REFERRER, TIMELINES } from '../../data/mock.js';
-import { useReferral } from '../../state/flow.jsx';
+import { longSlotLabel, nameParts, slotLabel } from '../../lib/format.js';
 
-// Step 7, on the specialist's own screen: the specialist (not the referring
-// doctor) confirms that the time the patient picked still works.
 // The pop-up on the Incoming patients page: the specialist confirms that the
-// time the patient picked still works.
-export default function ApproveView({ onClose }) {
-  const { flow, patient, who, doctor, slot, slotText, stage, update } = useReferral();
-  const done = stage === 'approved';
-  const asked = stage === 'picked';
-  const day = DAYS[slot.day];
-
-  const headline = done
-    ? 'Booked for ' + day.long + ' at ' + slot.time + '.'
-    : asked
-      ? 'Does ' + day.long + ' at ' + slot.time + ' still work?'
-      : who.first + ' has not picked a time yet.';
+// time the patient picked still works, or asks the patient for another one.
+//
+//   referral   one item from GET /api/incoming
+//   onApprove / onAnotherTime   the specialist's answer (return a Promise)
+//   busy, error                 while the answer is being saved, and if it failed
+export default function ApproveView({ referral, onApprove, onAnotherTime, onClose, busy = false, error = '' }) {
+  const { patient, referringDoctor, doctor, status } = referral;
+  const done = status === 'approved';
+  const who = nameParts(patient.name);
+  const zone = doctor.timezone;
+  const slotText = slotLabel(referral.slot.start, zone);
 
   return (
-    <>
-      <main className="flex w-full flex-col items-center px-6 pt-9 pb-6 text-center md:px-12">
-        <div className="label">{done ? 'Referral ' + REFERRAL_NO : 'Incoming referral from ' + REFERRER.name}</div>
-        <h1 className="wide mt-1.5 mb-2.5 text-h1 leading-[1.1] font-book text-balance md:text-display">{headline}</h1>
+    <main className="flex w-full flex-col items-center px-6 pt-9 pb-6 text-center md:px-12">
+      <div className="label">Referred by {referringDoctor.name}{referringDoctor.clinic ? ', ' + referringDoctor.clinic : ''}</div>
+      <h1 className="wide mt-1.5 mb-2.5 text-h1 leading-[1.1] font-book text-balance md:text-display">
+        {done ? 'Booked for ' + longSlotLabel(referral.slot.start, zone) + '.' : 'Does ' + longSlotLabel(referral.slot.start, zone) + ' still work?'}
+      </h1>
 
-        <ReferralLine
-          height={196}
-          left={{ src: REFERRER.portrait, name: REFERRER.name, note: REFERRER.clinic }}
-          right={{ src: doctor.portrait, name: 'You' }}
-          patient={{
-            initials: who.initials,
-            name: who.name,
-            status: done ? 'booked' : asked ? 'waiting on you' : 'picking a time',
-            tone: done ? 'done' : 'waiting',
-          }}
-          progress={done ? 0.9 : asked ? 0.7 : 0.3}
-          complete={done}
-        />
+      <ReferralLine
+        height={196}
+        left={{ src: referringDoctor.portrait, name: referringDoctor.name, note: referringDoctor.clinic }}
+        right={{ src: doctor.portrait, name: 'You' }}
+        patient={{ initials: who.initials, name: patient.name, status: done ? 'booked' : 'waiting on you', tone: done ? 'done' : 'waiting' }}
+        progress={done ? 0.9 : 0.7}
+        complete={done}
+      />
 
-        <dl className="mt-5 grid w-full max-w-[1040px] grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 md:grid-cols-4">
-          {[
-            ['Reason', flow.need.reason || 'Not given'],
-            ['Insurance', patient.plan || 'Not entered'],
-            ['Recommended timeline', TIMELINES[flow.timeline] || TIMELINES[1]],
-            ['Requested time', asked || done ? slotText : 'Not yet'],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt className="label">{label}</dt>
-              <dd className="mt-0.5 text-lead font-semibold">{value}</dd>
-            </div>
-          ))}
-        </dl>
-
-        <div className="mt-8 flex min-h-12 flex-wrap items-center justify-center gap-7">
-          {asked && (
-            <>
-              <button type="button" className="btn-primary" onClick={() => update({ stage: 'approved', slot })}>
-                Approve {slotText}
-              </button>
-              <button type="button" className="link" onClick={() => update({ stage: 'sent', slot: null })}>
-                Offer another time
-              </button>
-            </>
-          )}
-          {done && <button type="button" className="btn-ghost" onClick={onClose}>Close</button>}
+      <dl className="mt-5 grid w-full max-w-[1040px] grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 md:grid-cols-4">
+        {[
+          ['Requested time', slotText],
+          ['Insurance', patient.insurance || 'Not entered'],
+          ['Recommended timeline', referral.timeline || 'Not given'],
+          ['Phone', patient.phone || 'Not entered'],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt className="label">{label}</dt>
+            <dd className="mt-0.5 text-lead font-semibold">{value}</dd>
+          </div>
+        ))}
+        <div className="col-span-2 md:col-span-4">
+          <dt className="label">Reason for referral</dt>
+          <dd className="mx-auto mt-0.5 max-w-[720px] text-lead">{referral.reason || 'Not given'}</dd>
         </div>
-      </main>
-    </>
+      </dl>
+
+      {error && <p className="mt-4 font-semibold text-accent-ink">{error}</p>}
+
+      <div className="mt-8 flex min-h-12 flex-wrap items-center justify-center gap-7">
+        {!done && (
+          <>
+            <button type="button" className="btn-primary" disabled={busy} onClick={onApprove}>
+              {busy ? 'Saving…' : 'Approve ' + slotText}
+            </button>
+            <button type="button" className="link" disabled={busy} onClick={onAnotherTime}>
+              Ask {who.first} for another time
+            </button>
+          </>
+        )}
+        {done && <button type="button" className="btn-ghost" onClick={onClose}>Close</button>}
+      </div>
+    </main>
   );
 }
