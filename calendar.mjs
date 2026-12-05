@@ -1,118 +1,162 @@
 /*
 FILE DESCRIPTION
 ----------------
-Reads and writes doctors' Google Calendars, so the agent can offer a patient
-open appointment times and then book the one they pick.
+Appointment times. When GOOGLE_TEST_CALENDAR_ID is set, EVERY doctor uses that
+one real Google Calendar: what is busy on it is busy for all of them, and
+holds and bookings are written to it. Doctor records do not need a calendarId.
 
-The app signs in to Google as a "service account" (a robot Google account).
-A doctor's calendar is visible to it only after the doctor shares the calendar
-with the service account's email and allows "Make changes to events".
+Without that setting (the unit tests) each doctor gets a made-up but stable
+SAMPLE calendar instead. A Google failure is reported (CalendarError); it never
+falls back to the sample.
 
 Needs in .env:
     GOOGLE_SERVICE_ACCOUNT_KEY  path to the service account's JSON key file
+    GOOGLE_TEST_CALENDAR_ID     the shared calendar, shared with that account
+                                with "Make changes to events"
 
 FUNCTION DICTIONARY
 -------------------
-getBusyTimes(calendarId, from, to)
-    Purpose: ask Google which times on a calendar are taken.
-    Parameters: calendarId (string), from and to (Date)
-    Returns: a Promise of [{ start: Date, end: Date }, ...]
-    Side effects: one request to Google; throws if the calendar cannot be read.
+usesGoogle()
+    Whether the shared Google Calendar is configured.
 
 getOpenSlots(doctor, options)
-    Purpose: list free appointment times during the doctor's office hours.
-    Parameters: doctor (a Doctor record with calendarId and timezone);
-                options (all optional): from (Date, default now), days (7),
-                slotMinutes (30), dayStartHour (9), dayEndHour (17),
-                weekdaysOnly (true), minNoticeMinutes (60), limit (none)
+    Purpose: list free appointment times during office hours.
+    Parameters: doctor (a Doctor record); options (all optional): from (now),
+                days (7), slotMinutes (30), dayStartHour (9), dayEndHour (17),
+                weekdaysOnly (true), minNoticeMinutes (60), limit (none),
+                all (false: only free ones)
     Returns: a Promise of [{ start: Date, end: Date }, ...], earliest first
-    Side effects: one request to Google.
 
-bookAppointment(doctor, slot, details)
-    Purpose: put an appointment on the doctor's calendar.
-    Parameters: doctor, slot ({ start, end }), details (optional:
-                summary, description)
-    Returns: a Promise of the created Google event (event.id is worth saving)
-    Side effects: creates a calendar event. Does not check that the slot is
-                  still free: call getOpenSlots first.
+requestAppointment(doctor, slot, { specialistUrl }) -> { id }
+    Puts a PENDING hold on the calendar. Throws SlotTakenError if the time is
+    no longer free. The event names the specialist, never the patient.
 
-requestAppointment(doctor, slot, links)
-    Purpose: put a PENDING hold on the doctor's calendar that they can
-             confirm or decline, instead of booking outright.
-    Parameters: doctor, slot ({ start, end }), links ({ confirmUrl,
-                declineUrl }: the pages the doctor opens to answer)
-    Returns: a Promise of the created Google event (save event.id)
-    Side effects: creates a tentative calendar event. Throws SlotTakenError
-                  if the slot is no longer free.
+confirmAppointment(doctor, eventId) / cancelAppointment(doctor, eventId)
+    Turn the hold into an appointment, or delete it.
 
-confirmAppointment(doctor, eventId)
-    Purpose: turn a PENDING hold into a confirmed appointment.
-    Returns: a Promise of the updated Google event
-    Side effects: edits the event's title, status, color and description.
+listAppEvents() / deleteAppEvent(eventId)
+    The events this app created (they carry a hidden tag), for the reset
+    command, scripts/resetCalendar.mjs.
 
-cancelAppointment(doctor, eventId)
-    Purpose: remove an appointment or hold from the doctor's calendar.
-    Returns: a Promise that finishes when the event is gone
-    Side effects: deletes the event. An event that is already gone is fine.
-
-SlotTakenError
-    An Error subclass thrown by requestAppointment when someone else took the
-    slot after it was offered. Callers can offer the patient other times.
-
-formatSlot(slot, timezone)
-    Purpose: turn a slot into short text for a message, e.g. "Wed, Dec 9, 10:00 AM".
-    Returns: a string
+SlotTakenError, CalendarError, formatSlot(slot, timezone)
 */
 
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { google } from "googleapis";
+import mongoose from "mongoose";
+import { Appointment } from "./db.mjs";
 
 const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
 
-// Built on first use, then reused, so the key file is read only once.
-let calendarClient;
+// ---- The shared Google Calendar ---------------------------------------------
 
-async function getCalendar() {
-  if (calendarClient) return calendarClient;
+const calendarId = () => process.env.GOOGLE_TEST_CALENDAR_ID?.trim() || null;
+export const usesGoogle = () => calendarId() !== null;
 
-  const keyFile = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
-  if (!keyFile) {
-    throw new Error("GOOGLE_SERVICE_ACCOUNT_KEY is not set. Add it to your .env file.");
+export class CalendarError extends Error {
+  constructor(cause) {
+    super(`Google Calendar did not answer: ${cause.message}`, { cause });
+    this.name = "CalendarError";
   }
-
-  // JWT signs each request with the service account's private key.
-  const credentials = JSON.parse(await readFile(keyFile, "utf8"));
-  const auth = new google.auth.JWT({
-    email: credentials.client_email,
-    key: credentials.private_key,
-    scopes: ["https://www.googleapis.com/auth/calendar"],
-  });
-  calendarClient = google.calendar({ version: "v3", auth });
-  return calendarClient;
 }
 
-export async function getBusyTimes(calendarId, from, to) {
-  const calendar = await getCalendar();
+// Hidden on every event the app creates, so a reset removes only those.
+const TAG = { relayApp: "referral" };
+const PENDING_COLOR = "5"; // yellow
+const CONFIRMED_COLOR = "10"; // green
 
-  // freebusy.query returns only start/end times, never event titles or
-  // details, which is all that is needed to find open slots.
-  const { data } = await calendar.freebusy.query({
-    requestBody: {
-      timeMin: from.toISOString(),
-      timeMax: to.toISOString(),
-      items: [{ id: calendarId }],
-    },
+let client;
+async function googleCalendar() {
+  client ??= (async () => {
+    const keyFile = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
+    if (!keyFile) throw new Error("GOOGLE_SERVICE_ACCOUNT_KEY is not set.");
+    const key = JSON.parse(await readFile(keyFile, "utf8"));
+    const auth = new google.auth.JWT({ email: key.client_email, key: key.private_key, scopes: ["https://www.googleapis.com/auth/calendar"] });
+    return google.calendar({ version: "v3", auth });
+  })().catch((error) => {
+    client = undefined;
+    throw error;
   });
+  return client;
+}
 
-  const result = data.calendars[calendarId];
-  // Google reports an unreadable calendar here instead of throwing.
-  // "notFound" almost always means it is not shared with the service account.
-  if (result.errors?.length) {
-    const reasons = result.errors.map((e) => e.reason).join(", ");
-    throw new Error(`Cannot read calendar ${calendarId} (${reasons}). Is it shared with the service account?`);
+// Runs one Google request, reporting any failure as a CalendarError.
+async function ask(work) {
+  try {
+    return await work(await googleCalendar());
+  } catch (error) {
+    throw new CalendarError(error);
   }
+}
 
-  return result.busy.map(({ start, end }) => ({ start: new Date(start), end: new Date(end) }));
+async function freeBusy(from, to) {
+  const id = calendarId();
+  return ask(async (calendar) => {
+    const { data } = await calendar.freebusy.query({ requestBody: { timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id }] } });
+    const result = data.calendars[id];
+    if (result.errors?.length) throw new Error(`cannot read the calendar (${result.errors.map((e) => e.reason).join(", ")})`);
+    return result.busy.map(({ start, end }) => ({ start: new Date(start), end: new Date(end) }));
+  });
+}
+
+// One recent answer, shared by every doctor, so ranking many doctors costs one
+// request. Writing to the calendar throws it away.
+const CACHE_MS = 5000;
+let cache;
+function recentBusy(from, to) {
+  if (!cache || Date.now() - cache.at > CACHE_MS || from < cache.from || to > cache.to) {
+    const wide = { from: new Date(from.getTime() - DAY), to: new Date(Math.max(to.getTime(), from.getTime() + 36 * DAY)) };
+    const entry = { ...wide, at: Date.now() };
+    entry.busy = freeBusy(wide.from, wide.to).catch((error) => {
+      if (cache === entry) cache = undefined;
+      throw error;
+    });
+    cache = entry;
+  }
+  return cache.busy;
+}
+
+// Holds are made one at a time, so two requests cannot both take a time.
+let queue = Promise.resolve();
+const oneAtATime = (work) => {
+  const result = queue.then(work);
+  queue = result.catch(() => {});
+  return result;
+};
+
+// ---- The sample calendar (no Google configured) ------------------------------
+
+// eventId -> { doctorId, start, end }. Only needed between holding a slot and
+// saving its Appointment record.
+const holds = new Map();
+
+const doctorKey = (doctor) => String(doctor._id ?? doctor.id ?? doctor.name);
+const hash = (text) => createHash("sha256").update(text).digest().readUInt32BE(0);
+const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+
+// The made-up part: a doctor takes referrals on about one weekday in four, and
+// on such a day about one half hour in four is free. It depends only on the
+// doctor and the slot's time, so a time that was offered stays offered.
+export function sampleBusy(doctor, slot) {
+  const key = doctorKey(doctor);
+  const at = slot.start.toISOString();
+  // Closed on Christmas and New Year's Day.
+  if (["12-25", "01-01"].includes(at.slice(5, 10))) return true;
+  return hash(key + "|day|" + at.slice(0, 10)) % 4 !== 0 || hash(key + "|slot|" + at) % 4 !== 0;
+}
+
+async function bookedTimes(doctor, from, to) {
+  const key = doctorKey(doctor);
+  const held = [...holds.values()].filter((h) => h.doctorId === key);
+  // Without a database connection (unit tests) there are no saved appointments.
+  if (mongoose.connection.readyState !== 1 || !mongoose.isValidObjectId(key)) return held;
+  const saved = await Appointment.find(
+    { doctor: key, status: { $in: ["requested", "confirmed"] }, start: { $lt: to }, end: { $gt: from } },
+    { start: 1, end: 1 },
+  ).lean();
+  return [...held, ...saved];
 }
 
 export async function getOpenSlots(doctor, options = {}) {
@@ -125,15 +169,13 @@ export async function getOpenSlots(doctor, options = {}) {
     weekdaysOnly = true,
     minNoticeMinutes = 60,
     limit = Infinity,
+    all = false, // every office-hours slot, taken or not
   } = options;
 
-  if (!doctor.calendarId) {
-    throw new Error(`Doctor ${doctor.name} has no calendarId, so their availability is unknown.`);
-  }
   const timezone = doctor.timezone || "America/New_York";
-
-  const to = new Date(from.getTime() + days * 24 * 60 * MINUTE);
-  const busy = await getBusyTimes(doctor.calendarId, from, to);
+  const real = usesGoogle();
+  const until = new Date(from.getTime() + days * DAY);
+  const booked = real ? await recentBusy(from, until) : await bookedTimes(doctor, from, until);
   const earliestStart = new Date(from.getTime() + minNoticeMinutes * MINUTE);
 
   // Walk the calendar days as the doctor sees them, in their own time zone.
@@ -151,36 +193,15 @@ export async function getOpenSlots(doctor, options = {}) {
     const dayEnd = wallTimeToDate(...ymd, dayEndHour, 0, timezone);
 
     for (let start = dayStart; start.getTime() + slotMinutes * MINUTE <= dayEnd.getTime(); ) {
-      const end = new Date(start.getTime() + slotMinutes * MINUTE);
-      // Two time ranges overlap when each starts before the other ends.
-      const overlapsBusy = busy.some((b) => start < b.end && b.start < end);
-
-      if (start >= earliestStart && !overlapsBusy) {
-        slots.push({ start, end });
+      const slot = { start, end: new Date(start.getTime() + slotMinutes * MINUTE) };
+      if (all || (start >= earliestStart && (real || !sampleBusy(doctor, slot)) && !booked.some((b) => overlaps(slot, b)))) {
+        slots.push(slot);
         if (slots.length >= limit) return slots;
       }
-      start = end;
+      start = slot.end;
     }
   }
   return slots;
-}
-
-export async function bookAppointment(doctor, slot, details = {}) {
-  const calendar = await getCalendar();
-  const timezone = doctor.timezone || "America/New_York";
-
-  // Keep patient health details out of the event: calendar entries are seen
-  // by anyone the calendar is shared with.
-  const { data } = await calendar.events.insert({
-    calendarId: doctor.calendarId,
-    requestBody: {
-      summary: details.summary || "Referral appointment",
-      description: details.description,
-      start: { dateTime: slot.start.toISOString(), timeZone: timezone },
-      end: { dateTime: slot.end.toISOString(), timeZone: timezone },
-    },
-  });
-  return data;
 }
 
 export class SlotTakenError extends Error {
@@ -190,67 +211,87 @@ export class SlotTakenError extends Error {
   }
 }
 
-// Google Calendar's built-in event colors, by id.
-const PENDING_COLOR = "5"; // yellow
-const CONFIRMED_COLOR = "10"; // green
-const APPOINTMENT_TITLE = "Referral appointment";
-
-export async function requestAppointment(doctor, slot, { confirmUrl, declineUrl }) {
-  // The patient picked from slots fetched a little while ago. Check again so
-  // two patients cannot request the same time.
-  const busy = await getBusyTimes(doctor.calendarId, slot.start, slot.end);
-  if (busy.length > 0) throw new SlotTakenError(slot);
-
-  const calendar = await getCalendar();
-  const timezone = doctor.timezone || "America/New_York";
-
-  // The hold blocks the time (it shows as busy), so getOpenSlots stops
-  // offering it while the doctor decides.
-  const { data } = await calendar.events.insert({
-    calendarId: doctor.calendarId,
-    requestBody: {
-      summary: `PENDING: ${APPOINTMENT_TITLE}`,
-      status: "tentative",
-      colorId: PENDING_COLOR,
-      description: [
-        "A patient asked for this time. It is held until you answer.",
-        "",
-        `Confirm: ${confirmUrl}`,
-        `Decline: ${declineUrl}`,
-      ].join("\n"),
-      start: { dateTime: slot.start.toISOString(), timeZone: timezone },
-      end: { dateTime: slot.end.toISOString(), timeZone: timezone },
-    },
+export async function requestAppointment(doctor, slot, { specialistUrl } = {}) {
+  if (!usesGoogle()) return holdSample(doctor, slot);
+  return oneAtATime(async () => {
+    if ((await freeBusy(slot.start, slot.end)).some((b) => overlaps(slot, b))) throw new SlotTakenError(slot);
+    const timeZone = doctor.timezone || "America/New_York";
+    const { data } = await ask((calendar) =>
+      calendar.events.insert({
+        calendarId: calendarId(),
+        requestBody: {
+          summary: `PENDING referral: ${doctor.name}`,
+          // A tentative event still shows as busy, so the time is not offered again.
+          status: "tentative",
+          colorId: PENDING_COLOR,
+          description: `A patient asked for this time. Accept or decline: ${specialistUrl ?? "in the referral app"}`,
+          extendedProperties: { private: TAG },
+          start: { dateTime: slot.start.toISOString(), timeZone },
+          end: { dateTime: slot.end.toISOString(), timeZone },
+        },
+      }),
+    );
+    cache = undefined;
+    return data;
   });
-  return data;
 }
 
+async function holdSample(doctor, slot) {
+  const booked = await bookedTimes(doctor, slot.start, slot.end);
+  // No await between this check and the hold, so two requests cannot both pass
+  // on the in-memory holds.
+  const held = [...holds.values()].filter((h) => h.doctorId === doctorKey(doctor));
+  if ([...booked, ...held].some((b) => overlaps(slot, b))) throw new SlotTakenError(slot);
+  const id = "sample-" + randomUUID();
+  holds.set(id, { doctorId: doctorKey(doctor), start: slot.start, end: slot.end });
+  return { id };
+}
+
+// Appointments made on the sample calendar have no Google event.
+const onGoogle = (eventId) => usesGoogle() && !!eventId && !eventId.startsWith("sample-");
+
 export async function confirmAppointment(doctor, eventId) {
-  const calendar = await getCalendar();
-  // patch changes only the fields given and leaves the rest of the event alone.
-  const { data } = await calendar.events.patch({
-    calendarId: doctor.calendarId,
-    eventId,
-    requestBody: {
-      summary: APPOINTMENT_TITLE,
-      status: "confirmed",
-      colorId: CONFIRMED_COLOR,
-      description: `Confirmed through the referral app on ${new Date().toLocaleString("en-US", {
-        timeZone: doctor.timezone || "America/New_York",
-      })}.`,
-    },
-  });
+  if (!onGoogle(eventId)) return { id: eventId };
+  const { data } = await ask((calendar) =>
+    calendar.events.patch({
+      calendarId: calendarId(),
+      eventId,
+      requestBody: { summary: `Referral: ${doctor.name}`, status: "confirmed", colorId: CONFIRMED_COLOR, description: "Accepted in the referral app." },
+    }),
+  );
+  cache = undefined;
   return data;
 }
 
 export async function cancelAppointment(doctor, eventId) {
-  const calendar = await getCalendar();
-  try {
-    await calendar.events.delete({ calendarId: doctor.calendarId, eventId });
-  } catch (error) {
-    // 404 / 410 mean the event is already gone, which is the goal anyway.
-    if (error.code !== 404 && error.code !== 410) throw error;
-  }
+  holds.delete(eventId);
+  if (onGoogle(eventId)) await deleteAppEvent(eventId);
+}
+
+export async function deleteAppEvent(eventId) {
+  await ask(async (calendar) => {
+    try {
+      await calendar.events.delete({ calendarId: calendarId(), eventId });
+    } catch (error) {
+      // 404 / 410 mean the event is already gone, which is the goal anyway.
+      if (error.code !== 404 && error.code !== 410) throw error;
+    }
+  });
+  cache = undefined;
+}
+
+export async function listAppEvents() {
+  const [name, value] = Object.entries(TAG)[0];
+  const events = [];
+  let pageToken;
+  do {
+    const { data } = await ask((calendar) =>
+      calendar.events.list({ calendarId: calendarId(), privateExtendedProperty: [`${name}=${value}`], singleEvents: true, maxResults: 250, pageToken }),
+    );
+    events.push(...(data.items ?? []));
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+  return events;
 }
 
 export function formatSlot(slot, timezone = "America/New_York") {

@@ -5,7 +5,7 @@ export default function Page({ header, children }) {
       {header}
       {children}
       <footer className="mt-auto px-12 pt-2 pb-4 text-center text-small text-muted">
-        Mock data. Portraits are illustrated stand-ins.
+        Local experiment. Ratings and wait times are sample data.
       </footer>
     </div>
   );

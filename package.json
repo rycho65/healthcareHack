@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "cheerio": "^1.2.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
@@ -15,9 +16,9 @@
     "scrape:insurance": "node scrape/scrapeInsurance.mjs",
     "build:data": "node scrape/build.mjs",
     "seed": "node --env-file=.env scrape/seed.mjs",
-    "seed:demo": "node --env-file=.env scrape/seedDemo.mjs",
     "seed:synthetic": "node --env-file=.env scrape/seedSynthetic.mjs",
     "start": "node --env-file=.env server.mjs",
-    "test": "node --test \"schedule/*.test.mjs\""
+    "reset:calendar": "node --env-file=.env scripts/resetCalendar.mjs",
+    "test": "node --test \"schedule/*.test.mjs\" \"test/*.test.mjs\""
   }
 }

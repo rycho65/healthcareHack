@@ -4,10 +4,9 @@ import Header from '../components/Headers.jsx';
 import Avatar, { Initials } from '../components/Avatar.jsx';
 import Choice from '../components/Choice.jsx';
 import Modal from '../components/Modal.jsx';
-import { TIMELINES } from '../data/mock.js';
+import PatientFields, { BLANK_PATIENT, isComplete } from '../components/PatientFields.jsx';
 import { api } from '../lib/api.js';
-import { groupByDay, slotLabel } from '../lib/format.js';
-import { person } from '../lib/referral.js';
+import { groupByDay, nameParts, slotLabel } from '../lib/format.js';
 
 const DISTANCES = [
   { value: 2, label: '2 miles' },
@@ -15,10 +14,14 @@ const DISTANCES = [
   { value: 10, label: '10 miles' },
   { value: null, label: 'Any distance' },
 ];
-const BLANK = { name: '', phone: '', insurance: '', location: '' };
+const SORTS = [
+  { value: 'match', label: 'Best match' },
+  { value: 'distance', label: 'Distance' },
+];
+const TIMELINES = ['Within 1 week', 'Within 2 weeks', 'Within a month', 'None needed'];
 
 // "Marwah Abdalla, MD" -> "MA"
-const initials = (name) => person({ name: name.split(',')[0] }).initials;
+const initials = (name) => nameParts(name.split(',')[0]).initials;
 
 // The doctor's portrait when there is one (the demo doctors), else initials.
 function Face({ doctor, size }) {
@@ -56,34 +59,16 @@ function OpenTimes({ doctor }) {
   );
 }
 
-function Field({ label, value, onChange, type = 'text' }) {
-  return (
-    <label className="mt-3 block">
-      <span className="label">{label}</span>
-      <input className="field" type={type} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" />
-    </label>
-  );
-}
-
 // Pop-up: the chosen doctor, then the referral form.
 function ReferForm({ doctor, options, onClose, onSaved }) {
-  const [patient, setPatient] = useState(BLANK);
+  const [patient, setPatient] = useState(BLANK_PATIENT);
   const [reason, setReason] = useState('');
   const [timeline, setTimeline] = useState(TIMELINES[1]);
   const [status, setStatus] = useState('editing'); // editing | sending | sent
   const [error, setError] = useState('');
   const [referral, setReferral] = useState(null); // the saved referral
 
-  const set = (key) => (value) => setPatient((p) => ({ ...p, [key]: value }));
-  const ready = Object.values(patient).every((v) => v.trim());
-  const takesPlan = doctor.insurance.includes(patient.insurance);
-
-  const choose = (p) => setPatient({
-    name: p.name,
-    phone: p.phone || '',
-    insurance: options.insurances.includes(p.insurance) ? p.insurance : '',
-    location: p.location || '',
-  });
+  const ready = isComplete(patient);
 
   const send = async (e) => {
     e.preventDefault();
@@ -106,9 +91,9 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
         <p className="mt-5 text-center text-lead">{patient.name} was referred to {doctor.name}.</p>
         <p className="mt-2 text-center text-muted">
           {referral.text?.sent
-            ? 'We texted ' + person(patient).first + ' a link to pick a time.'
-            : person(patient).first + ' was not texted (' + (referral.text?.reason || 'no text sent') + '). Open their link below instead.'}
-          {' '}Once they pick a time, {doctor.name} sees them in Incoming patients.
+            ? 'We texted ' + nameParts(patient.name).first + ' a link to pick a time.'
+            : nameParts(patient.name).first + ' was not texted (' + (referral.text?.reason || 'no text sent') + '). Open their link below instead.'}
+          {' '}The time they pick is booked right away.
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-6">
           {/* Demo: opens the page the patient's text links to, in a new tab. */}
@@ -134,30 +119,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
       <OpenTimes doctor={doctor} />
 
       <form onSubmit={send} className="mt-4 border-t border-line pt-3 text-center">
-        {options.patients.length > 0 && (
-          <label className="block">
-            <span className="label">Existing patient</span>
-            <select className="field" value="" onChange={(e) => choose(options.patients.find((p) => p.id === e.target.value))}>
-              <option value="" disabled>Choose to fill in the form</option>
-              {options.patients.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-        )}
-        <Field label="Patient name" value={patient.name} onChange={set('name')} />
-        <Field label="Phone number" type="tel" value={patient.phone} onChange={set('phone')} />
-        <label className="mt-3 block">
-          <span className="label">Insurance</span>
-          <select className="field" value={patient.insurance} onChange={(e) => set('insurance')(e.target.value)}>
-            <option value="" disabled>Choose a plan</option>
-            {options.insurances.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </label>
-        {patient.insurance && (
-          <div className={'mt-1 text-small font-semibold ' + (takesPlan ? 'text-brand' : 'text-accent-ink')}>
-            {takesPlan ? 'Plan accepted here' : 'Plan not listed for this doctor'}
-          </div>
-        )}
-        <Field label="Home address" value={patient.location} onChange={set('location')} />
+        <PatientFields patient={patient} onChange={setPatient} choices={options} acceptedPlans={doctor.insurance} />
         <label className="mt-3 block">
           <span className="label">Reason for referral</span>
           <textarea
@@ -182,7 +144,8 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
 // from the signed-in doctor's clinic unless an address is searched.
 export default function Refer() {
   const [options, setOptions] = useState({ specialties: [], insurances: [], patients: [] });
-  const [specialty, setSpecialty] = useState('Cardiology');
+  const [specialty, setSpecialty] = useState(''); // '' means all
+  const [sort, setSort] = useState('match');
   const [typed, setTyped] = useState('');
   const [address, setAddress] = useState(''); // the address that was searched
   const [maxMiles, setMaxMiles] = useState(null);
@@ -201,14 +164,14 @@ export default function Refer() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ specialty, address, maxMiles: maxMiles ?? '' });
+    const query = new URLSearchParams({ specialty, address, sort, maxMiles: maxMiles ?? '' });
     setResult(null);
     setError('');
     api('/doctors?' + query, { signal: controller.signal })
       .then(setResult)
       .catch((err) => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
-  }, [specialty, address, maxMiles]);
+  }, [specialty, address, sort, maxMiles]);
 
   const search = (e) => {
     e.preventDefault();
@@ -219,13 +182,13 @@ export default function Refer() {
     <Page header={<Header />}>
       <main className="flex w-full flex-col items-center px-6 pt-3 pb-6 text-center md:px-12">
         <h1 className="wide mb-3 text-h1 leading-[1.1] font-book">Refer a patient</h1>
-        <Choice
-          label="Specialty"
-          options={options.specialties.map((s) => ({ value: s, label: s }))}
-          value={specialty}
-          onChange={setSpecialty}
-          className="max-w-[960px]"
-        />
+        <label className="block w-full max-w-[360px]">
+          <span className="label">Specialty</span>
+          <select className="field" value={specialty} onChange={(e) => setSpecialty(e.target.value)}>
+            <option value="">All specialties</option>
+            {options.specialties.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
         <form onSubmit={search} className="mt-3 flex w-full max-w-[620px] gap-3">
           <input
             className="field min-w-0 flex-1"
@@ -241,12 +204,18 @@ export default function Refer() {
           <Choice label="No farther than" options={DISTANCES} value={maxMiles} onChange={setMaxMiles} />
         </div>
 
+        <div className="flex flex-wrap items-center justify-center gap-x-5">
+          <span className="label">Sort by</span>
+          <Choice label="Sort by" options={SORTS} value={sort} onChange={setSort} />
+        </div>
+
         {error && <p role="alert" className="mt-5 font-medium text-accent-ink">{error}</p>}
         {!error && !result && <p className="mt-5 text-muted">Loading doctors...</p>}
         {!error && result && (
           <>
             <div className="label mt-4">
-              Showing {result.doctors.length} of {result.total}, distances from {address || 'your clinic'}. Doctors you can book online come first.
+              Showing {result.doctors.length} of {result.total}, distances from {address || 'your clinic'}.
+              Times come from Google Calendar. Ratings and wait times are sample data.
             </div>
             <ul className="sheet mt-2 w-full max-w-[860px]">
               {result.doctors.map((d) => (
@@ -255,7 +224,10 @@ export default function Refer() {
                     <Face doctor={d} size={44} />
                     <span className="min-w-0 flex-1">
                       <span className="block text-lead font-semibold">{d.name}</span>
-                      <span className="label block truncate">{d.institution ? d.institution + ', ' : ''}{d.location}</span>
+                      <span className="label block truncate">{!specialty && d.specialty + ', '}{d.institution ? d.institution + ', ' : ''}{d.location}</span>
+                      <span className="label block">
+                        {d.rating ? d.rating.toFixed(1) + ' of 5' : 'Not rated'}, about {d.waitMinutes} min wait
+                      </span>
                     </span>
                     <span className="text-right whitespace-nowrap">
                       {d.distanceMiles != null && <span className="block font-semibold">{d.distanceMiles} mi</span>}

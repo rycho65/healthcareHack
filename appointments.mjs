@@ -73,7 +73,6 @@ export async function requestAppointmentFor({ patientId, doctorId, slot }) {
   const [patient, doctor] = await Promise.all([Patient.findById(patientId), Doctor.findById(doctorId)]);
   if (!patient) throw new Error("Patient not found.");
   if (!doctor) throw new Error("Doctor not found.");
-  if (!doctor.calendarId) throw new Error(`Doctor ${doctor.name} has no calendarId.`);
 
   // The record is built first because the links need its id, but it is only
   // saved once the calendar hold exists, so a failure leaves nothing behind.
@@ -86,7 +85,10 @@ export async function requestAppointmentFor({ patientId, doctorId, slot }) {
     responseToken: randomBytes(24).toString("base64url"),
   });
 
-  const event = await requestAppointment(doctor, slot, responseLinks(appointment));
+  // The calendar event points at the specialist's screen, where declining also
+  // texts the patient new choices.
+  const app = (process.env.PATIENT_APP_URL || "http://localhost:5173").replace(/\/+$/, "");
+  const event = await requestAppointment(doctor, slot, { specialistUrl: `${app}/specialist?doctor=${doctor._id}` });
   appointment.googleEventId = event.id;
 
   try {
