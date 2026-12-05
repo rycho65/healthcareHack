@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import AppHeader from '../components/Headers.jsx';
 import ChatCard from '../components/ChatCards.jsx';
+import RayMark, { RAY_NAME } from '../components/RayMark.jsx';
 import { apiPost } from '../lib/api.js';
 import { streamChat } from '../lib/chat.js';
 import { useSession } from '../state/session.jsx';
 
 const EXAMPLES = [
-  'Find me a cardiologist in Manhattan who accepts Aetna.',
-  'My patient needs a dermatologist in Manhattan within two weeks.',
-  'Did any of my patients book a time yet?',
+  'Chest pain when climbing stairs, 64, Aetna, lives in Manhattan. Needs to be seen soon.',
+  'New mole that changed color. Manhattan, Medicaid, within two weeks.',
+  'Did any of my patients pick a time yet?',
 ];
 
 const EMPTY = { conversationId: '', items: [] };
@@ -33,6 +34,8 @@ export default function Chat() {
   const running = useRef(null);
   const end = useRef(null);
   const busy = status !== null;
+  // What Ray's icon shows: working on an answer, hearing the doctor type, or resting.
+  const rayState = busy ? 'responding' : draft.trim() ? 'listening' : 'idle';
 
   useEffect(() => {
     try {
@@ -56,7 +59,7 @@ export default function Chat() {
   // it restarted and forgot the earlier messages.
   const joined = (id) => setChat((c) => {
     if (!c.conversationId || c.conversationId === id) return { ...c, conversationId: id };
-    const note = { role: 'error', text: 'The server restarted, so the assistant no longer remembers the earlier messages.' };
+    const note = { role: 'error', text: `The server restarted, so ${RAY_NAME} no longer remembers the earlier messages.` };
     return { conversationId: id, items: [...c.items.slice(0, -1), note, c.items.at(-1)] };
   });
 
@@ -141,9 +144,10 @@ export default function Chat() {
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 py-4">
           {chat.items.length === 0 && (
             <div className="pt-10 text-center">
+              <RayMark state={rayState} size={72} className="mx-auto mb-4" />
               <h1 className="wide text-h1 leading-[1.15] font-book text-balance">Who do you need to refer?</h1>
               <p className="mx-auto mt-2 max-w-[520px] text-balance text-muted">
-                Describe what the patient needs. I search NYC doctors, compare open times and recommend three options to text them.
+                I'm {RAY_NAME}. Tell me about the patient. I find the right specialist and text them three times to choose from.
               </p>
               <div className="mt-6 flex flex-col items-center gap-2">
                 {EXAMPLES.map((e) => (
@@ -154,7 +158,7 @@ export default function Chat() {
           )}
           {chat.items.map((item, i) => {
             if (item.role === 'user') return <div key={i} className="max-w-[85%] self-end rounded-2xl bg-brand px-4 py-2.5 break-words whitespace-pre-wrap text-white">{item.text}</div>;
-            if (item.role === 'assistant') return <div key={i} className="break-words whitespace-pre-wrap">{item.text.trim()}</div>;
+            if (item.role === 'assistant') return <div key={i} className="flex items-start gap-3"><RayMark size={28} /><div className="min-w-0 flex-1 break-words whitespace-pre-wrap pt-0.5">{item.text.trim()}</div></div>;
             if (item.role === 'error') return <div key={i} role="alert" className="font-medium text-accent-ink">{item.text}</div>;
             return (
               <ChatCard
@@ -170,12 +174,13 @@ export default function Chat() {
               />
             );
           })}
-          {busy && <div role="status" className="label animate-blink">{status}...</div>}
+          {busy && <div role="status" className="flex items-center gap-3"><RayMark state="responding" size={28} /><span className="label animate-blink">{status}...</span></div>}
           <div ref={end} />
         </div>
       </main>
       <form className="px-4 pt-2 pb-4" onSubmit={(e) => { e.preventDefault(); ask(draft); }}>
         <div className="mx-auto flex w-full max-w-[760px] items-end gap-2 rounded-2xl bg-white p-2 shadow-search">
+          <RayMark state={rayState} size={32} className="ml-1 self-center" />
           <textarea
             rows={Math.min(5, draft.split('\n').length)}
             value={draft}
@@ -188,13 +193,13 @@ export default function Chat() {
             }}
             maxLength={4000}
             aria-label="Message"
-            placeholder="Describe the referral..."
+            placeholder={`Ask ${RAY_NAME} about a referral...`}
             className="min-w-0 flex-1 resize-none self-center bg-transparent px-3 py-2 focus:outline-none"
           />
           <button type="submit" className="btn-primary !h-10" disabled={busy || !draft.trim()}>Send</button>
         </div>
         <div className="mx-auto mt-2 flex max-w-[760px] justify-between gap-3">
-          <span className="label">Times come from Google Calendar. Ratings and waits are sample data.</span>
+          <span />
           <button type="button" className="link text-small" onClick={newChat}>New chat</button>
         </div>
       </form>
