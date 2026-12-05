@@ -21,6 +21,15 @@ export function longSlotLabel(iso, timeZone = DEFAULT_ZONE) {
   return parts(iso, timeZone, { weekday: 'long' }) + ' at ' + timeLabel(iso, timeZone);
 }
 
+// A referral's acuity as the backend stores it ("SEMI-URGENT") -> "Semi-urgent".
+// A referral saved before acuity existed has none.
+export function acuityLabel(acuity) {
+  return acuity ? acuity.charAt(0) + acuity.slice(1).toLowerCase() : 'Not rated';
+}
+
+// The two most pressing acuity levels, which the screens show in orange.
+export const isPressing = (acuity) => acuity === 'EMERGENT' || acuity === 'URGENT';
+
 // Groups slots ({ start, end }) by calendar day, in order:
 //   [{ key, dow: 'Wed', date: 'Dec 9', slots: [{ start, end, time: '10:00 AM' }] }]
 export function groupByDay(slots, timeZone = DEFAULT_ZONE) {

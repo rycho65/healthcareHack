@@ -1,5 +1,5 @@
 import ReferralLine from '../ReferralLine.jsx';
-import { longSlotLabel, nameParts, slotLabel } from '../../lib/format.js';
+import { acuityLabel, isPressing, longSlotLabel, nameParts, slotLabel } from '../../lib/format.js';
 
 // The pop-up on the Incoming patients page: the specialist confirms that the
 // time the patient picked still works, or asks the patient for another one.
@@ -34,12 +34,14 @@ export default function ApproveView({ referral, onApprove, onAnotherTime, onClos
         {[
           ['Requested time', slotText],
           ['Insurance', patient.insurance || 'Not entered'],
-          ['Recommended timeline', referral.timeline || 'Not given'],
+          // How soon the referring doctor says the patient needs to be seen.
+          // The two most pressing levels stand out in orange.
+          ['Acuity', acuityLabel(referral.acuity), isPressing(referral.acuity) ? 'text-accent-ink' : ''],
           ['Phone', patient.phone || 'Not entered'],
-        ].map(([label, value]) => (
+        ].map(([label, value, tone = '']) => (
           <div key={label}>
             <dt className="label">{label}</dt>
-            <dd className="mt-0.5 text-lead font-semibold">{value}</dd>
+            <dd className={'mt-0.5 text-lead font-semibold ' + tone}>{value}</dd>
           </div>
         ))}
         <div className="col-span-2 md:col-span-4">

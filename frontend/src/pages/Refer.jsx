@@ -4,9 +4,8 @@ import Header from '../components/Headers.jsx';
 import Avatar, { Initials } from '../components/Avatar.jsx';
 import Choice from '../components/Choice.jsx';
 import Modal from '../components/Modal.jsx';
-import { TIMELINES } from '../data/mock.js';
 import { api } from '../lib/api.js';
-import { groupByDay, slotLabel } from '../lib/format.js';
+import { acuityLabel, groupByDay, slotLabel } from '../lib/format.js';
 import { person } from '../lib/referral.js';
 
 const DISTANCES = [
@@ -69,13 +68,15 @@ function Field({ label, value, onChange, type = 'text' }) {
 function ReferForm({ doctor, options, onClose, onSaved }) {
   const [patient, setPatient] = useState(BLANK);
   const [reason, setReason] = useState('');
-  const [timeline, setTimeline] = useState(TIMELINES[1]);
+  // Nothing is picked for the doctor: the acuity is theirs to rate.
+  const [acuity, setAcuity] = useState(null);
   const [status, setStatus] = useState('editing'); // editing | sending | sent
   const [error, setError] = useState('');
   const [referral, setReferral] = useState(null); // the saved referral
 
   const set = (key) => (value) => setPatient((p) => ({ ...p, [key]: value }));
-  const ready = Object.values(patient).every((v) => v.trim());
+  const hasPatient = Object.values(patient).every((v) => v.trim());
+  const ready = hasPatient && acuity;
   const takesPlan = doctor.insurance.includes(patient.insurance);
 
   const choose = (p) => setPatient({
@@ -91,7 +92,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
     setStatus('sending');
     setError('');
     try {
-      setReferral(await api('/referrals', { body: { ...patient, reason, timeline, doctorId: doctor.id } }));
+      setReferral(await api('/referrals', { body: { ...patient, reason, acuity, doctorId: doctor.id } }));
       setStatus('sent');
       onSaved();
     } catch (err) {
@@ -167,11 +168,16 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
             className="mt-1 block w-full resize-none rounded border-0 bg-phone px-3 py-2"
           />
         </label>
-        <div className="label mt-3">Recommended timeline</div>
-        <Choice label="Recommended timeline" options={TIMELINES.map((t) => ({ value: t, label: t }))} value={timeline} onChange={setTimeline} />
+        <div className="label mt-3">Acuity</div>
+        <Choice
+          label="Acuity"
+          options={(options.acuityLevels ?? []).map((level) => ({ value: level, label: acuityLabel(level) }))}
+          value={acuity}
+          onChange={setAcuity}
+        />
         {error && <p role="alert" className="mt-2 font-medium text-accent-ink">{error}</p>}
         <button type="submit" className="btn-primary mt-4" disabled={!ready || status === 'sending'}>
-          {status === 'sending' ? 'Saving...' : ready ? 'Send referral' : 'Fill in the patient details'}
+          {status === 'sending' ? 'Saving...' : ready ? 'Send referral' : hasPatient ? 'Rate the acuity' : 'Fill in the patient details'}
         </button>
       </form>
     </Modal>
@@ -181,7 +187,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
 // Filter doctors from the database, then click one to refer. Distances are
 // from the signed-in doctor's clinic unless an address is searched.
 export default function Refer() {
-  const [options, setOptions] = useState({ specialties: [], insurances: [], patients: [] });
+  const [options, setOptions] = useState({ specialties: [], insurances: [], acuityLevels: [], patients: [] });
   const [specialty, setSpecialty] = useState('Cardiology');
   const [typed, setTyped] = useState('');
   const [address, setAddress] = useState(''); // the address that was searched

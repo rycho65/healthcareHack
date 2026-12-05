@@ -157,7 +157,7 @@ export default function PickTime() {
             <Row label="With" last>{doctor.name}</Row>
           </dl>
           <Link
-            to="/patient/feedback"
+            to={'/patient/feedback?r=' + encodeURIComponent(token)}
             className="mt-auto flex h-[50px] w-full items-center justify-center rounded-xl font-semibold shadow-[0_0_0_1.5px_var(--color-brand)]"
           >
             After the visit: tell us how it went

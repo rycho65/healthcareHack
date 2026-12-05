@@ -18,7 +18,7 @@ GET  /api/me                           the signed-in doctor
 
 Doctor A, referring (signed in):
 GET  /api/options                      choices for the Refer page: specialties,
-                                       insurance names, my patients
+                                       insurance names, acuity levels, my patients
 GET  /api/specialties                  every specialty on file
 GET  /api/doctors                      doctors to refer to: bookable first, then
        ?specialty= &insurance=         nearest to `address` (default: my clinic),
@@ -26,7 +26,9 @@ GET  /api/doctors                      doctors to refer to: bookable first, then
 GET  /api/doctors/:id/slots            a doctor's open times ([] if no calendar)
 GET  /api/patients                     the signed-in doctor's patients
 POST /api/referrals                    { doctorId, name, phone, insurance,
-                                         location, reason, timeline }
+                                         location, reason, acuity }
+                                       acuity is required: one of the
+                                       acuityLevels from /api/options.
                                        -> the referral. The same name and phone
                                        means the same patient. Also texts the
                                        patient their link; `text` says whether
@@ -41,6 +43,10 @@ The patient, from their link (no sign-in; the token in the link is the key):
 GET  /api/patient-link/:token          the referral and the open times
 POST /api/patient-link/:token/pick     { start } ask for an open time
 POST /api/patient-link/:token/giveback give the asked-for time back
+POST /api/patient-link/:token/feedback { rating, comments } after the visit:
+                                       1 to 5 stars (half stars allowed, e.g.
+                                       3.5) on the experience with the doctor,
+                                       plus optional comments
 
 Errors come back as JSON: { error: "message" } with a matching HTTP status.
 
@@ -64,7 +70,8 @@ doctorReferral(referral) / patientReferral(referral, openSlots)
 import express from "express";
 import { readFile } from "node:fs/promises";
 import mongoose from "mongoose";
-import { Doctor, Patient } from "./db.mjs";
+import { Doctor, Patient, Feedback, ACUITY_LEVELS } from "./db.mjs";
+import { recordFeedback, FeedbackError } from "./feedback.mjs";
 import {
   ReferralError,
   approve,
@@ -125,7 +132,8 @@ function doctorReferral(referral) {
     id: String(referral._id),
     status: referralStatus(referral),
     reason: referral.reason ?? "",
-    timeline: referral.timeline ?? "",
+    // "" for a referral saved before acuity existed.
+    acuity: referral.acuity ?? "",
     referringDoctor: publicDoctor(referral.referringDoctor),
     doctor: publicDoctor(referral.doctor),
     patient: { id: String(patient._id), name: patient.name, phone: patient.contactInfo?.phone ?? "", insurance: patient.insurance, location: patient.location },
@@ -136,7 +144,8 @@ function doctorReferral(referral) {
   };
 }
 
-function patientReferral(referral, openSlots = []) {
+// feedback is the Feedback record the patient sent for this visit, if any.
+function patientReferral(referral, openSlots = [], feedback = null) {
   const { referringDoctor, doctor, patient, appointment } = referral;
   const status = referralStatus(referral);
   return {
@@ -146,6 +155,8 @@ function patientReferral(referral, openSlots = []) {
     doctor: publicDoctor(doctor),
     slot: status === "sent" ? null : slotJson(appointment),
     openSlots: openSlots.map(slotJson),
+    // What the patient said after the visit, or null if they have not yet.
+    feedback: feedback ? { rating: feedback.rating, comments: feedback.comments ?? "" } : null,
   };
 }
 
@@ -179,7 +190,7 @@ api.get("/options", requireDoctor, async (req, res) => {
     Doctor.distinct("specialty"),
     Patient.find({ doctors: req.doctor._id }).sort({ name: 1 }).lean(),
   ]);
-  res.json({ specialties: specialties.sort(), insurances, patients: patients.map(patientJson) });
+  res.json({ specialties: specialties.sort(), insurances, acuityLevels: ACUITY_LEVELS, patients: patients.map(patientJson) });
 });
 
 api.get("/specialties", requireDoctor, async (req, res) => {
@@ -231,7 +242,7 @@ api.post("/referrals", requireDoctor, async (req, res) => {
     doctorId: text(body.doctorId),
     patient: { name: text(body.name), phone: text(body.phone), insurance: text(body.insurance), location: text(body.location) },
     reason: text(body.reason),
-    timeline: text(body.timeline),
+    acuity: text(body.acuity),
   });
   // Text the patient their link; the referral is saved whether or not it sends.
   const texted = await textPatientLink(referral);
@@ -257,8 +268,11 @@ api.post("/incoming/:id/another-time", requireDoctor, async (req, res) => {
 api.get("/patient-link/:token", async (req, res) => {
   const referral = await referralForPatient(req.params.token);
   if (!referral) return res.status(404).json({ error: "This link is not valid." });
-  const openSlots = referralStatus(referral) === "sent" ? await openSlotsFor(referral.doctor) : [];
-  res.json(patientReferral(referral, openSlots));
+  const status = referralStatus(referral);
+  const openSlots = status === "sent" ? await openSlotsFor(referral.doctor) : [];
+  // Once the visit is booked, say whether the patient has rated it already.
+  const feedback = status === "approved" ? await Feedback.findOne({ appointment: referral.appointment._id }).lean() : null;
+  res.json(patientReferral(referral, openSlots, feedback));
 });
 
 api.post("/patient-link/:token/pick", async (req, res) => {
@@ -270,6 +284,23 @@ api.post("/patient-link/:token/giveback", async (req, res) => {
   res.json(patientReferral(referral, await openSlotsFor(referral.doctor)));
 });
 
+// After the visit: the patient rates their experience with the doctor.
+// feedback.mjs saves it and updates the doctor's average rating. Sending it
+// twice changes nothing: the first answer is kept.
+api.post("/patient-link/:token/feedback", async (req, res) => {
+  const referral = await referralForPatient(req.params.token);
+  if (!referral) return res.status(404).json({ error: "This link is not valid." });
+  if (referralStatus(referral) !== "approved") {
+    return res.status(409).json({ error: "You can rate the visit once the appointment is booked." });
+  }
+  const { feedback } = await recordFeedback({
+    appointmentId: referral.appointment._id,
+    rating: req.body?.rating,
+    comments: req.body?.comments,
+  });
+  res.json(patientReferral(referral, [], feedback));
+});
+
 // Unknown /api routes get JSON, not the HTML 404 page.
 api.use((req, res) => res.status(404).json({ error: `No API route ${req.method} ${req.originalUrl}` }));
 
@@ -279,6 +310,8 @@ api.use((req, res) => res.status(404).json({ error: `No API route ${req.method} 
 api.use((error, req, res, next) => {
   // Problems the person can fix (wrong link, slot taken) carry their own status.
   if (error instanceof ReferralError) return res.status(error.status).json({ error: error.message });
+  // e.g. a rating that is not 1 to 5 stars.
+  if (error instanceof FeedbackError) return res.status(400).json({ error: error.message });
   if (error.name === "SlotTakenError") return res.status(409).json({ error: "That time was just taken. Please pick another." });
   console.error(error);
   res.status(500).json({ error: "Something went wrong on the server." });

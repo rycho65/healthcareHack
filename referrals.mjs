@@ -30,8 +30,11 @@ searchDoctors({ from, specialty, insurance, maxMiles, exclude })
 openSlotsFor(doctor, options)
     Purpose: the doctor's open appointment times, or [] without a calendar.
 
-createReferral({ referringDoctor, doctorId, patient, reason, timeline })
-    Purpose: save a referral. patient is { name, phone, insurance, location };
+createReferral({ referringDoctor, doctorId, patient, reason, acuity })
+    Purpose: save a referral. acuity is how soon the patient needs to be seen,
+             one of ACUITY_LEVELS (db.mjs) in any letter case; the referring
+             doctor has to rate it, there is no default.
+             patient is { name, phone, insurance, location };
              the same name and phone means the same patient, whose details are
              updated. The patient is added to the referring doctor's list.
     Returns: a Promise of the saved Referral (populated)
@@ -72,7 +75,7 @@ ReferralError
 
 import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
-import { Appointment, Doctor, Patient, Referral } from "./db.mjs";
+import { Appointment, Doctor, Patient, Referral, ACUITY_LEVELS } from "./db.mjs";
 import { rankByDistance } from "./findDoctors.mjs";
 import { geocode, milesBetween } from "./geo.mjs";
 import { cancelAppointment, getOpenSlots } from "./calendar.mjs";
@@ -146,7 +149,7 @@ const POPULATE = ["referringDoctor", "doctor", "patient", "appointment"];
 
 // ---- Doctor A: referring ----------------------------------------------------
 
-export async function createReferral({ referringDoctor, doctorId, patient: details, reason, timeline }) {
+export async function createReferral({ referringDoctor, doctorId, patient: details, reason, acuity }) {
   if (!mongoose.isValidObjectId(doctorId) || !(await Doctor.exists({ _id: doctorId }))) {
     throw new ReferralError("Choose a doctor to refer to.");
   }
@@ -158,6 +161,10 @@ export async function createReferral({ referringDoctor, doctorId, patient: detai
   if (![name, phone, insurance, location].every((v) => typeof v === "string" && v.trim())) {
     throw new ReferralError("Enter the patient's name, phone, insurance and home address.");
   }
+  // The doctor has to rate the acuity; there is no default. Any letter case
+  // is accepted; it is stored the way ACUITY_LEVELS spells it.
+  const rated = typeof acuity === "string" ? acuity.trim().toUpperCase() : "";
+  if (!ACUITY_LEVELS.includes(rated)) throw new ReferralError("Rate the acuity.");
   // The same name and phone number means the same patient.
   const patient = await Patient.findOneAndUpdate(
     { name: name.trim(), "contactInfo.phone": phone.trim() },
@@ -171,7 +178,7 @@ export async function createReferral({ referringDoctor, doctorId, patient: detai
     doctor: doctorId,
     patient: patient._id,
     reason: typeof reason === "string" ? reason.trim() : undefined,
-    timeline: typeof timeline === "string" ? timeline : undefined,
+    acuity: rated,
     patientToken: randomBytes(18).toString("base64url"),
   });
   return referral.populate(POPULATE);

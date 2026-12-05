@@ -5,7 +5,7 @@ import { Initials } from '../components/Avatar.jsx';
 import Modal from '../components/Modal.jsx';
 import ApproveView from '../components/referral/ApproveView.jsx';
 import { apiGet, apiPost } from '../lib/api.js';
-import { nameParts, slotLabel } from '../lib/format.js';
+import { acuityLabel, isPressing, nameParts, slotLabel } from '../lib/format.js';
 import { useSession } from '../state/session.jsx';
 
 // How often the list checks for patients who just picked a time.
@@ -80,7 +80,11 @@ export default function Incoming() {
                   <span className="block font-semibold">{r.patient.name}</span>
                   <span className="label block">from {r.referringDoctor.name}{r.referringDoctor.clinic ? ', ' + r.referringDoctor.clinic : ''}</span>
                 </span>
-                <span className="label hidden truncate sm:block">{[r.reason, r.patient.insurance].filter(Boolean).join(', ')}</span>
+                <span className="label hidden truncate sm:block">
+                  {/* The acuity the referring doctor rated comes first. */}
+                  {r.acuity && <strong className={'font-semibold ' + (isPressing(r.acuity) ? 'text-accent-ink' : 'text-ink')}>{acuityLabel(r.acuity)}, </strong>}
+                  {[r.reason, r.patient.insurance].filter(Boolean).join(', ')}
+                </span>
                 <span className={'text-right text-small ' + (approved ? 'text-brand' : 'font-semibold text-accent-ink')}>
                   {approved ? 'Booked for ' + slotLabel(r.slot.start, r.doctor.timezone) : 'Asked for ' + slotLabel(r.slot.start, r.doctor.timezone) + '. Waiting on you.'}
                 </span>

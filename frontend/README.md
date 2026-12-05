@@ -22,7 +22,7 @@ npm run preview  # serve the production build
 
 ## Backend
 
-Every page except `/patient/feedback` reads and writes MongoDB through the
+Every page reads and writes MongoDB through the
 Express JSON API in `api.mjs` (Vite forwards `/api` to `http://127.0.0.1:3000`;
 set `API_URL` to change it). Run `npm start` in the project root alongside
 `npm run dev` here.
@@ -36,10 +36,10 @@ The choice is kept per tab, so two tabs can play both doctors.
 | Route | Who | Screen | Pop-up | File (in `src/pages/`) |
 | --- | --- | --- | --- | --- |
 | `/` | Doctor | Home: a button to each page below | | `Home.jsx` |
-| `/refer` | Doctor | Filter nearby doctors | Doctor info and refer form | `Refer.jsx` |
+| `/refer` | Doctor | Filter nearby doctors | Doctor info and refer form, where the doctor rates the acuity | `Refer.jsx` |
 | `/incoming` | Doctor | Patients who picked a time | Approve, or offer another time | `Incoming.jsx` |
 | `/patient` | Patient | Pick a time | | `patient/PickTime.jsx` |
-| `/patient/feedback` | Patient | Rate the visit | | `patient/Feedback.jsx` |
+| `/patient/feedback` | Patient | Rate the doctor from 1 to 5 stars (tap twice for a half), add a comment | | `patient/Feedback.jsx` |
 
 The top bar links Home, Refer a patient and Incoming patients. The patient
 pages are phone sized and are not linked from the top bar. They are
@@ -74,8 +74,13 @@ public/portraits/          illustrated stand-in portraits (SVG)
    `coverage()` is the insurance check. Replace with API calls.
 2. **`src/state/flow.jsx`**: `update()` is called at every step that would be a
    write: sending the referral, the patient picking a time and approval.
-3. **`src/pages/patient/Feedback.jsx`**: `send()` has a comment where the
-   feedback POST goes.
+3. **`src/pages/patient/Feedback.jsx`**: opened as `/patient/feedback?r=<token>`
+   with the patient's link token. It saves `{ rating, comments }` through
+   `POST /api/patient-link/<token>/feedback` as a `Feedback` record (`db.mjs`),
+   which also updates the doctor's average rating.
+4. **Acuity**: the Refer page gets the five levels from `/api/options`
+   (`ACUITY_LEVELS` in `db.mjs`) and saves the one the doctor picks with the
+   referral. The Incoming page and its pop-up show it.
 
 Distances are made-up numbers stored per doctor, and the calendar week is fixed
 to Dec 7 to 11.
