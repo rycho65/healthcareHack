@@ -6,6 +6,7 @@ import Incoming from './pages/Incoming.jsx';
 import SignIn from './pages/SignIn.jsx';
 import PickTime from './pages/patient/PickTime.jsx';
 import Feedback from './pages/patient/Feedback.jsx';
+import Landing from './pages/landing/Landing.jsx';
 import { useSession } from './state/session.jsx';
 
 // Doctor pages need a signed-in doctor; until then this shows the sign-in screen.
@@ -33,6 +34,9 @@ export default function App() {
       <Route path="/refer" element={<SignedIn><Chat /></SignedIn>} />
       <Route path="/refer/browse" element={<SignedIn><Browse /></SignedIn>} />
       <Route path="/incoming" element={<SignedIn><Incoming /></SignedIn>} />
+
+      {/* Opening slide for the live demo. Its button opens "/". */}
+      <Route path="/welcome" element={<Landing />} />
 
       <Route path="/patient" element={<PickTime />} />
       <Route path="/patient/feedback" element={<Feedback />} />

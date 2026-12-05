@@ -11,8 +11,7 @@ import { nameParts, slotLabel } from '../../lib/format.js';
 // /patient/feedback?r=<token>, the same token as the patient's booking link.
 // One question, answered in stars (1 to 5; tapping a star twice makes it a
 // half), and room for a comment: the two fields of the Feedback record in
-// db.mjs. Sending it earns the patient first pick of times on their next
-// referral, and the answers feed the ranking.
+// db.mjs. The answers feed the doctor's rating, which the ranking uses.
 //
 // Saved through POST /api/patient-link/<token>/feedback, which also updates
 // the doctor's average rating. One answer per visit: the first one is kept.
@@ -95,7 +94,7 @@ export default function Feedback() {
       {status === 'approved' && !feedback && (
         <form onSubmit={send} className="flex flex-1 flex-col">
           <h1 className="wide mt-[22px] text-h2 leading-[1.15] font-demi">How did it go, {who.first}?</h1>
-          <p className="label mt-2">Send this and you get first pick of appointment times on your next referral.</p>
+          <p className="label mt-2">Your answer helps the next patient find the right doctor.</p>
 
           <div className="mt-7">
             <p className="mb-2 font-semibold">How was your experience with {doctor.name}?</p>
