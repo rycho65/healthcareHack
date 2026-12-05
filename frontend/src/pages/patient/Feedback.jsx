@@ -11,7 +11,11 @@ import { nameParts, slotLabel } from '../../lib/format.js';
 // /patient/feedback?r=<token>, the same token as the patient's booking link.
 // One question, answered in stars (1 to 5; tapping a star twice makes it a
 // half), and room for a comment: the two fields of the Feedback record in
-// db.mjs. Saving it updates the doctor's rating (feedback.mjs).
+// db.mjs. Sending it earns the patient first pick of times on their next
+// referral, and the answers feed the ranking.
+//
+// Saved through POST /api/patient-link/<token>/feedback, which also updates
+// the doctor's average rating. One answer per visit: the first one is kept.
 //
 // Feedback can only be saved once the specialist has approved the time, so
 // until then the page waits and checks back every few seconds.
@@ -47,16 +51,16 @@ export default function Feedback() {
 
   const { doctor, referringDoctor, patient, status, feedback } = referral;
   const who = nameParts(patient.name);
-  const ready = rating !== null && !busy;
+  const ready = rating !== null;
 
   const send = async (e) => {
     e.preventDefault();
-    if (!ready) return;
+    if (!ready || busy) return;
     setBusy(true);
     setError('');
     try {
-      const saved = await apiPost(path + '/feedback', { rating, comments });
-      setReferral((r) => ({ ...r, feedback: saved }));
+      // The answer comes back with `feedback` filled in, which shows the thank-you.
+      setReferral(await apiPost(path + '/feedback', { rating, comments: comments.trim() }));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -114,15 +118,15 @@ export default function Feedback() {
             />
           </div>
 
-          {error && <p className="mt-3 text-center text-small font-semibold text-accent-ink">{error}</p>}
+          {error && <p role="alert" className="mt-3 text-center text-small font-semibold text-accent-ink">{error}</p>}
 
           <div className="mt-auto pt-4">
             <button
               type="submit"
-              disabled={!ready}
+              disabled={!ready || busy}
               className={'h-[54px] w-full rounded-xl text-[16px] font-semibold ' + (ready ? 'bg-brand text-white' : 'cursor-default bg-[#dcdfe4] text-muted')}
             >
-              {busy ? 'Sending…' : rating !== null ? 'Send feedback' : 'Tap a star to rate'}
+              {busy ? 'Sending…' : ready ? 'Send feedback' : 'Tap a star to rate'}
             </button>
             <div className="label mt-2 text-center">Goes to {referringDoctor.name} only. Never posted publicly.</div>
           </div>
@@ -138,7 +142,8 @@ export default function Feedback() {
           </div>
           <h1 className="wide mt-[22px] mb-2 text-h2 leading-[1.15] font-demi">Thanks, {who.first}.</h1>
           <p className="mx-auto max-w-[300px] text-muted">
-            You gave {doctor.name} {feedback.rating} {feedback.rating === 1 ? 'star' : 'stars'}. Priority booking is on for your next referral.
+            You gave {doctor.name} {feedback.rating} {feedback.rating === 1 ? 'star' : 'stars'}. Priority booking is on for your
+            next referral: you'll see open times a day before everyone else.
           </p>
           <div className="mx-auto mt-7 flex max-w-[310px] items-center gap-3 border-t border-[#dcdfe4] pt-[18px] text-left">
             <Avatar src={referringDoctor.portrait} size={44} />

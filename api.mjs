@@ -41,9 +41,12 @@ The patient, from their link (no sign-in; the token in the link is the key):
 GET  /api/patient-link/:token          the referral and the open times
 POST /api/patient-link/:token/pick     { start } ask for an open time
 POST /api/patient-link/:token/giveback give the asked-for time back
-POST /api/patient-link/:token/feedback { rating, comments } after the visit
-                                       is approved; the GET above then has
-                                       feedback: { rating, comments }
+POST /api/patient-link/:token/feedback { rating, comments } after the visit:
+                                       1 to 5 stars (half stars allowed, e.g.
+                                       3.5) on the experience with the doctor,
+                                       plus optional comments. Needs the time
+                                       approved. -> the referral as in the GET,
+                                       with feedback: { rating, comments }
 
 Errors come back as JSON: { error: "message" } with a matching HTTP status.
 
@@ -151,7 +154,8 @@ function patientReferral(referral, openSlots = [], feedback = null) {
     doctor: publicDoctor(doctor),
     slot: status === "sent" ? null : slotJson(appointment),
     openSlots: openSlots.map(slotJson),
-    feedback: feedback && { rating: feedback.rating, comments: feedback.comments ?? "" },
+    // What the patient said after the visit, or null if they have not yet.
+    feedback: feedback ? { rating: feedback.rating, comments: feedback.comments ?? "" } : null,
   };
 }
 
@@ -263,8 +267,11 @@ api.post("/incoming/:id/another-time", requireDoctor, async (req, res) => {
 api.get("/patient-link/:token", async (req, res) => {
   const referral = await referralForPatient(req.params.token);
   if (!referral) return res.status(404).json({ error: "This link is not valid." });
-  const openSlots = referralStatus(referral) === "sent" ? await openSlotsFor(referral.doctor) : [];
-  res.json(patientReferral(referral, openSlots, await feedbackForPatient(req.params.token)));
+  const status = referralStatus(referral);
+  const openSlots = status === "sent" ? await openSlotsFor(referral.doctor) : [];
+  // Once the visit is booked, say whether the patient has rated it already.
+  const feedback = status === "approved" ? await feedbackForPatient(req.params.token) : null;
+  res.json(patientReferral(referral, openSlots, feedback));
 });
 
 api.post("/patient-link/:token/pick", async (req, res) => {
@@ -276,9 +283,12 @@ api.post("/patient-link/:token/giveback", async (req, res) => {
   res.json(patientReferral(referral, await openSlotsFor(referral.doctor)));
 });
 
+// After the visit: the patient rates their experience with the doctor.
+// feedback.mjs saves it and updates the doctor's average rating. Sending it
+// twice changes nothing: the first answer is kept.
 api.post("/patient-link/:token/feedback", async (req, res) => {
   const feedback = await sendFeedback(req.params.token, { rating: req.body?.rating, comments: text(req.body?.comments) });
-  res.status(201).json({ rating: feedback.rating, comments: feedback.comments ?? "" });
+  res.json(patientReferral(await referralForPatient(req.params.token), [], feedback));
 });
 
 // Unknown /api routes get JSON, not the HTML 404 page.
