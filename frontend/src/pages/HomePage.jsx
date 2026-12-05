@@ -15,8 +15,8 @@ import './HomePage.css';
 //   />
 
 const DESCRIPTION = {
-  refer: 'Find the right specialist and text your patient a link to book.',
-  incoming: 'Patients referred to you who have picked a time.',
+  refer: 'Describe the need. Ray texts your patient the three best options.',
+  incoming: 'Patients who chose a time with you. Confirm in one tap.',
 };
 
 function today() {
@@ -61,10 +61,6 @@ export default function HomePage({ doctor, waiting = 0, referTo = '/refer', inco
   const { date, hello } = today();
   return (
     <main className="rh">
-      <div className="rh-relay" aria-hidden="true">
-        <span className="rh-relay-fill" />
-        <span className="rh-relay-token" />
-      </div>
 
       <div className="rh-band">
         <div className="rh-wrap">

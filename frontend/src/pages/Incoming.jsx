@@ -63,7 +63,7 @@ export default function Incoming() {
 
         <div className="sheet mt-6 w-full max-w-[1100px] overflow-hidden">
           <div className="label px-6 py-3">
-            {referrals === null ? 'Loading…' : referrals.length === 0 ? 'No patients yet' : referrals.length + (referrals.length === 1 ? ' patient' : ' patients') + ' with a time picked'}
+            {referrals === null ? 'Loading…' : referrals.length === 0 ? 'No patients yet' : referrals.length + (referrals.length === 1 ? ' patient' : ' patients') + ' chose a time with you'}
           </div>
           {error && <p className="border-t border-line-soft px-6 py-4 font-semibold text-accent-ink">{error}</p>}
           {referrals?.map((r) => {

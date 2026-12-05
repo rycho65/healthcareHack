@@ -7,9 +7,9 @@ import { streamChat } from '../lib/chat.js';
 import { useSession } from '../state/session.jsx';
 
 const EXAMPLES = [
-  'Find me a cardiologist in Manhattan who accepts Aetna.',
-  'My patient needs a dermatologist in Brooklyn within two weeks.',
-  'Did any of my patients book a time yet?',
+  'Chest pain when climbing stairs, 64, Aetna, lives in Queens. Needs to be seen soon.',
+  'New mole that changed color. Brooklyn, Medicaid, within two weeks.',
+  'Did any of my patients pick a time yet?',
 ];
 
 const EMPTY = { conversationId: '', items: [] };
@@ -147,7 +147,7 @@ export default function Chat() {
               <RayMark state={rayState} size={72} className="mx-auto mb-4" />
               <h1 className="wide text-h1 leading-[1.15] font-book text-balance">Who do you need to refer?</h1>
               <p className="mx-auto mt-2 max-w-[520px] text-balance text-muted">
-                I'm {RAY_NAME}. Describe what the patient needs. I search NYC doctors, compare open times and recommend three options to text them.
+                I'm {RAY_NAME}. Tell me about the patient. I find the right specialist and text them three times to choose from.
               </p>
               <div className="mt-6 flex flex-col items-center gap-2">
                 {EXAMPLES.map((e) => (
@@ -199,7 +199,7 @@ export default function Chat() {
           <button type="submit" className="btn-primary !h-10" disabled={busy || !draft.trim()}>Send</button>
         </div>
         <div className="mx-auto mt-2 flex max-w-[760px] justify-between gap-3">
-          <span className="label">Times come from Google Calendar. Ratings and waits are sample data.</span>
+          <span />
           <button type="button" className="link text-small" onClick={newChat}>New chat</button>
         </div>
       </form>

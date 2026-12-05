@@ -56,9 +56,7 @@ export default function SignIn() {
       <main className="flex flex-1 flex-col items-center px-6 pt-10 pb-12 text-center md:px-12">
         <div className="label">Doctor sign-in</div>
         <h1 className="wide mt-1.5 mb-3 text-h1 leading-[1.1] font-book text-balance md:text-display">Who are you?</h1>
-        <p className="mb-8 max-w-[560px] text-muted text-balance">
-          Start typing your name. This tab stays signed in as you; open another tab to be a different doctor.
-        </p>
+        <div className="mb-8" />
 
         <div className="w-full max-w-[560px] text-left">
           <input
@@ -66,7 +64,7 @@ export default function SignIn() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Your name, e.g. FeeFee"
+            placeholder="Start typing your name"
             aria-label="Your name"
             role="combobox"
             aria-expanded={matches.length > 0}

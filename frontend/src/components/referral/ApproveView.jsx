@@ -56,8 +56,8 @@ export default function ApproveView({ referral, onApprove, onAnotherTime, onClos
             <button type="button" className="btn-primary" disabled={busy} onClick={onApprove}>
               {busy ? 'Saving…' : 'Approve ' + slotText}
             </button>
-            <button type="button" className="link" disabled={busy} onClick={onAnotherTime}>
-              Ask {who.first} for another time
+            <button type="button" className="btn-ghost" disabled={busy} onClick={onAnotherTime}>
+              Offer {who.first} new times
             </button>
           </>
         )}

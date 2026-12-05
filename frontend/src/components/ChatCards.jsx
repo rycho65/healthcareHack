@@ -60,7 +60,7 @@ const chip = 'rounded-lg bg-white px-3 py-1.5 text-small font-semibold shadow-ou
 
 function Doctors({ card, onOpen, busy }) {
   return (
-    <Shell title={'Top ' + card.doctors.length + ' of ' + card.total + ' matching doctors'} note="Tap a doctor to refer. Ratings and wait times are sample data.">
+    <Shell title={'Top ' + card.doctors.length + ' of ' + card.total + ' matching doctors'} note="Tap a doctor to refer.">
       <ul className="space-y-3">
         {card.doctors.map((d) => (
           <li key={d.id}>
@@ -76,7 +76,7 @@ function Doctors({ card, onOpen, busy }) {
 
 function Availability({ card, onOpen, busy }) {
   return (
-    <Shell title="Open times, soonest first" note="From the shared Google Calendar. Tap a doctor or a time to refer.">
+    <Shell title="Open times, soonest first" note="Tap a doctor or a time to refer.">
       <ul className="space-y-3">
         {card.doctors.map((d) => (
           <li key={d.id}>
