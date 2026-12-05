@@ -24,14 +24,14 @@ npm run preview  # serve the production build
 
 | Route | Who | Screen | Pop-up | File (in `src/pages/`) |
 | --- | --- | --- | --- | --- |
-| `/` | Doctor | Home and top bar | | `Home.jsx` |
+| `/` | Doctor | Home: a button to each page below | | `Home.jsx` |
 | `/refer` | Doctor | Filter nearby doctors | Doctor info and refer form | `Refer.jsx` |
-| `/incoming` | Doctor | Booking requests | Approve, or offer another time | `Incoming.jsx` |
-| `/feedback` | Doctor | Feedback from patients | Full comment | `FeedbackList.jsx` |
+| `/incoming` | Doctor | Patients who picked a time | Approve, or offer another time | `Incoming.jsx` |
 | `/patient` | Patient | Pick a time | | `patient/PickTime.jsx` |
 | `/patient/feedback` | Patient | Rate the visit | | `patient/Feedback.jsx` |
 
-The patient pages are phone sized and are not linked from the top bar. They are
+The top bar links Home, Refer a patient and Incoming patients. The patient
+pages are phone sized and are not linked from the top bar. They are
 meant to be sent to the patient as a link.
 
 ## Demo script
@@ -49,7 +49,7 @@ Only one referral is held at a time.
 src/
   main.jsx, App.jsx        entry and routes
   index.css                Tailwind import, design tokens, a few shared classes
-  data/mock.js             all mock data: doctors, patients, feedback
+  data/mock.js             all mock data: doctors, patients
   lib/referral.js          search, ranking, insurance check, text message wording
   state/flow.jsx           the referral in progress (React context + localStorage)
   components/              Modal (pop-up), Headers (top bar), Choice, Avatar, ...
@@ -64,7 +64,7 @@ public/portraits/          illustrated stand-in portraits (SVG)
 2. **`src/state/flow.jsx`**: `update()` is called at every step that would be a
    write: sending the referral, the patient picking a time and approval.
 3. **`src/pages/patient/Feedback.jsx`**: `send()` has a comment where the
-   feedback POST goes. The `/feedback` list reads mock data until then.
+   feedback POST goes.
 
 Distances are made-up numbers stored per doctor, and the calendar week is fixed
 to Dec 7 to 11.

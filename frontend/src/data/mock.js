@@ -130,13 +130,6 @@ export const PATIENTS = [
   },
 ];
 
-// Mock feedback sent back by patients.
-export const FEEDBACK = [
-  { id: 'f1', patient: 'Wen Zhao', doctorId: 'reyes', date: 'Dec 2', rating: 5, comment: 'On time, and the plan finally made sense.' },
-  { id: 'f2', patient: 'June Castellanos', doctorId: 'lindqvist', date: 'Nov 24', rating: 4, comment: 'Short wait. Everything was explained clearly.' },
-  { id: 'f3', patient: 'Omar Haddad', doctorId: 'okoye', date: 'Nov 18', rating: 4.5, comment: 'Easy to book and the office was friendly.' },
-];
-
 export const TIMELINES = ['Within 1 week', 'Within 2 weeks', 'Within a month', 'None needed'];
 
 export const REFERRAL_NO = 'R-2026-1204-07';
