@@ -6,14 +6,16 @@
   It opens on Ray sitting on a heartbeat line with the headline. A few
   seconds later the same page unfolds into what we say before the demo: two
   numbers on the problem with their reference, and Relay's three promises.
-  The button (or Enter) then opens the app's real first page.
+  The button, "Sign in" (or Enter), then opens the sign-in page.
+
+  It is the first page a signed-out visitor sees at "/" (see App.jsx), and
+  it is always at /welcome, even when signed in, for presenting.
 
   Keys for the presenter:
     Space or Down   unfold now, without waiting
-    Enter           open the app
+    Enter           open the sign-in page
     R               play the slide again from the start
   /welcome?hold keeps the opening view until Space is pressed.
-  /welcome?to=ray makes the button open Ray's chat, already signed in.
 
   All the wording is in the constants at the top of this file, so it can be
   changed without touching the layout. Every size on the slide is in em, and

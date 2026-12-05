@@ -16,8 +16,28 @@ function SignedIn({ children }) {
   return status === 'signedIn' ? children : <SignIn />;
 }
 
+// "/" is Home for a signed-in doctor. Anyone else first sees the landing
+// slide ("Referrals with a pulse."), whose Sign in button opens /sign-in. If
+// a saved sign-in could not be checked (server down), show the sign-in
+// screen instead, since it explains the error.
+function FirstPage() {
+  const { status } = useSession();
+  if (status === 'loading') return null;
+  if (status === 'signedIn') return <Home />;
+  return status === 'error' ? <SignIn /> : <Landing />;
+}
+
+// The sign-in page the landing slide links to. Already signed in: go Home.
+function SignInPage() {
+  const { status } = useSession();
+  if (status === 'loading') return null;
+  return status === 'signedIn' ? <Navigate to="/" replace /> : <SignIn />;
+}
+
 // The doctor pages, linked from the top bar:
 //   /                home, with a button to referring and to Incoming
+//                    (signed out: the landing slide)
+//   /sign-in         the sign-in screen
 //   /refer           the chat assistant: describe the need, it recommends
 //                    three (doctor, time) options, Send texts the patient
 //   /refer/browse    browse doctors and refer by hand
@@ -30,12 +50,13 @@ function SignedIn({ children }) {
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<SignedIn><Home /></SignedIn>} />
+      <Route path="/" element={<FirstPage />} />
+      <Route path="/sign-in" element={<SignInPage />} />
       <Route path="/refer" element={<SignedIn><Chat /></SignedIn>} />
       <Route path="/refer/browse" element={<SignedIn><Browse /></SignedIn>} />
       <Route path="/incoming" element={<SignedIn><Incoming /></SignedIn>} />
 
-      {/* Opening slide for the live demo. Its button opens "/". */}
+      {/* The landing slide on its own, signed in or not, for presenting. */}
       <Route path="/welcome" element={<Landing />} />
 
       <Route path="/patient" element={<PickTime />} />
