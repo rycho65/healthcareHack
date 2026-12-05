@@ -1,0 +1,76 @@
+{
+  "NewYork-Presbyterian": {
+    "source": "https://www.nyp.org/patients-visitors/paying-for-care/hospital-participating-plans",
+    "insurance": [
+      "Medicare",
+      "Medicaid",
+      "Aetna",
+      "Anthem Blue Cross Blue Shield",
+      "Cigna",
+      "UnitedHealthcare",
+      "EmblemHealth",
+      "Fidelis Care",
+      "Healthfirst",
+      "1199SEIU",
+      "Wellcare",
+      "MVP Health Care",
+      "Molina Healthcare",
+      "The Empire Plan (NYSHIP)",
+      "MagnaCare",
+      "Amida Care"
+    ]
+  },
+  "NYU Langone Health": {
+    "source": "https://nyulangone.org/care-services/urgent-care/accepted-insurance-plans-for-urgent-care-at-nyu-langone",
+    "insurance": [
+      "Medicare",
+      "Medicaid",
+      "Aetna",
+      "Anthem Blue Cross Blue Shield",
+      "Cigna",
+      "UnitedHealthcare",
+      "EmblemHealth",
+      "Healthfirst",
+      "1199SEIU",
+      "MVP Health Care",
+      "The Empire Plan (NYSHIP)",
+      "MagnaCare"
+    ]
+  },
+  "Memorial Sloan Kettering Cancer Center": {
+    "source": "https://www.mskcc.org/insurance-assistance/insurance-information/insurance-plans",
+    "insurance": [
+      "Medicare",
+      "Medicaid",
+      "Aetna",
+      "Anthem Blue Cross Blue Shield",
+      "Cigna",
+      "UnitedHealthcare",
+      "EmblemHealth",
+      "Fidelis Care",
+      "Healthfirst",
+      "MetroPlusHealth",
+      "MVP Health Care",
+      "Tricare",
+      "The Empire Plan (NYSHIP)",
+      "MagnaCare"
+    ]
+  },
+  "Hospital for Special Surgery": {
+    "source": "https://www.hss.edu/patient-care/paying-for-care/insurance",
+    "insurance": [
+      "Medicare",
+      "Medicaid",
+      "Aetna",
+      "Anthem Blue Cross Blue Shield",
+      "Cigna",
+      "UnitedHealthcare",
+      "EmblemHealth",
+      "Fidelis Care",
+      "Healthfirst",
+      "MetroPlusHealth",
+      "Molina Healthcare",
+      "The Empire Plan (NYSHIP)"
+    ]
+  }
+}
