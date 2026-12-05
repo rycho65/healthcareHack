@@ -6,6 +6,7 @@ The referral flow behind the front-end demo:
     Doctor A refers a patient to Doctor B       createReferral()
       -> the patient opens their link            referralForPatient()
       -> and picks one of Doctor B's open times  pickTime()  (PENDING hold on B's calendar)
+      -> about 30 seconds later, a text with the feedback form   sendFeedbackText()
     Doctor B sees the patient in Incoming        incomingFor()
       -> approves the time                       approve()          (event confirmed)
       -> or asks the patient for another one     offerAnotherTime() (hold removed)
@@ -44,6 +45,21 @@ textPatientLink(referral)
     Returns: a Promise of { sent: true, to } or { sent: false, reason }. Never
              throws: a failed text does not undo the referral.
 
+sendFeedbackText(referralId)
+    Purpose: text the patient a link to the feedback form for their visit.
+             pickTime() calls it FEEDBACK_TEXT_DELAY_MS after the patient picks
+             (30 seconds for the demo; set the variable to change it). Sent at
+             most once per referral, and only if a time is still picked or
+             approved by then. Same demo-phone rule as textPatientLink().
+             The timer lives in the server: restarting the server drops it.
+    Returns: a Promise of { sent, to } or { sent: false, reason }. Never throws.
+
+feedbackForPatient(token) / sendFeedback(token, { rating, comments })
+    Purpose: the feedback already given for the patient's visit (or null), and
+             saving it. Saving needs the specialist to have approved the time
+             (see feedback.mjs, which keeps one answer per visit and updates
+             the doctor's rating). Throws ReferralError otherwise.
+
 referralForPatient(token)
     Purpose: the referral a patient's link points to, or null.
 
@@ -72,7 +88,8 @@ ReferralError
 
 import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
-import { Appointment, Doctor, Patient, Referral } from "./db.mjs";
+import { Appointment, Doctor, Feedback, Patient, Referral } from "./db.mjs";
+import { FeedbackError, recordFeedback } from "./feedback.mjs";
 import { rankByDistance } from "./findDoctors.mjs";
 import { geocode, milesBetween } from "./geo.mjs";
 import { cancelAppointment, getOpenSlots } from "./calendar.mjs";
@@ -184,17 +201,18 @@ export function patientLink(referral) {
   return `${base}/patient?r=${encodeURIComponent(referral.patientToken)}`;
 }
 
-export async function textPatientLink(referral) {
-  const to = phoneForTexting(referral.patient.contactInfo?.phone);
+export function feedbackLink(referral) {
+  return patientLink(referral).replace("/patient?", "/patient/feedback?");
+}
+
+// Texts `message` to the patient, but only if their number is the demo phone.
+async function textPatient(patient, message) {
+  const to = phoneForTexting(patient.contactInfo?.phone);
   if (!to) return { sent: false, reason: "The patient's phone number is not a US number." };
   // Demo safety: never text anyone but the team's test phone.
   if (to !== phoneForTexting(process.env.SENDBLUE_TO_NUMBER)) {
     return { sent: false, reason: "Texts only go to the demo phone (SENDBLUE_TO_NUMBER)." };
   }
-  const first = referral.patient.name.split(" ")[0];
-  const message =
-    `Hi ${first}, ${referral.referringDoctor.name} is referring you to ${referral.doctor.name} ` +
-    `(${referral.doctor.specialty}). Pick an appointment time here: ${patientLink(referral)}`;
   try {
     await sendImessage(message, to);
     return { sent: true, to };
@@ -202,6 +220,50 @@ export async function textPatientLink(referral) {
     console.error("Could not text the patient:", err.message);
     return { sent: false, reason: err.message };
   }
+}
+
+const firstName = (patient) => patient.name.split(" ")[0];
+
+export async function textPatientLink(referral) {
+  return textPatient(
+    referral.patient,
+    `Hi ${firstName(referral.patient)}, ${referral.referringDoctor.name} is referring you to ${referral.doctor.name} ` +
+      `(${referral.doctor.specialty}). Pick an appointment time here: ${patientLink(referral)}`,
+  );
+}
+
+// How long after the patient picks a time the feedback text goes out.
+const FEEDBACK_TEXT_DELAY_MS = Number(process.env.FEEDBACK_TEXT_DELAY_MS) || 30_000;
+
+export async function sendFeedbackText(referralId) {
+  try {
+    // Claim the referral first, so two timers can never both text.
+    const claimed = await Referral.findOneAndUpdate(
+      { _id: referralId, feedbackTextedAt: { $exists: false }, appointment: { $exists: true } },
+      { $set: { feedbackTextedAt: new Date() } },
+      { returnDocument: "after" },
+    ).populate(POPULATE);
+    if (!claimed) return { sent: false, reason: "Already texted, or no time is picked." };
+    if (referralStatus(claimed) === "sent") {
+      // The picked time was given back or declined: no visit to ask about.
+      await Referral.updateOne({ _id: referralId }, { $unset: { feedbackTextedAt: "" } });
+      return { sent: false, reason: "No time is picked any more." };
+    }
+    const result = await textPatient(
+      claimed.patient,
+      `Hi ${firstName(claimed.patient)}, how was your visit with ${claimed.doctor.name}? ` +
+        `Tell us in one tap: ${feedbackLink(claimed)}`,
+    );
+    console.log(`Feedback text for referral ${referralId}:`, result.sent ? "sent" : result.reason);
+    return result;
+  } catch (err) {
+    console.error("Could not send the feedback text:", err.message);
+    return { sent: false, reason: err.message };
+  }
+}
+
+function scheduleFeedbackText(referralId) {
+  setTimeout(() => sendFeedbackText(referralId), FEEDBACK_TEXT_DELAY_MS);
 }
 
 // ---- The patient ------------------------------------------------------------
@@ -227,7 +289,29 @@ export async function pickTime(token, start) {
   const appointment = await requestAppointmentFor({ patientId: referral.patient._id, doctorId: referral.doctor._id, slot });
   referral.appointment = appointment._id;
   await referral.save();
+  scheduleFeedbackText(referral._id);
   return referral.populate(POPULATE);
+}
+
+export async function feedbackForPatient(token) {
+  const referral = await referralForPatient(token);
+  if (!referral?.appointment) return null;
+  return Feedback.findOne({ appointment: referral.appointment._id }).lean();
+}
+
+export async function sendFeedback(token, { rating, comments } = {}) {
+  const referral = await referralForPatient(token);
+  if (!referral) throw new ReferralError("This link is not valid.", 404);
+  if (referralStatus(referral) !== "approved") {
+    throw new ReferralError(`${referral.doctor.name} has not confirmed your visit yet.`, 409);
+  }
+  try {
+    const { feedback } = await recordFeedback({ appointmentId: referral.appointment._id, rating, comments });
+    return feedback;
+  } catch (err) {
+    if (err instanceof FeedbackError) throw new ReferralError(err.message);
+    throw err;
+  }
 }
 
 export async function givebackTime(token) {

@@ -36,11 +36,11 @@ bookAppointment(doctor, slot, details)
     Side effects: creates a calendar event. Does not check that the slot is
                   still free: call getOpenSlots first.
 
-requestAppointment(doctor, slot, links)
-    Purpose: put a PENDING hold on the doctor's calendar that they can
-             confirm or decline, instead of booking outright.
-    Parameters: doctor, slot ({ start, end }), links ({ confirmUrl,
-                declineUrl }: the pages the doctor opens to answer)
+requestAppointment(doctor, slot)
+    Purpose: put a PENDING hold on the doctor's calendar that they confirm
+             or decline in the app (Incoming patients), instead of booking
+             outright.
+    Parameters: doctor, slot ({ start, end })
     Returns: a Promise of the created Google event (save event.id)
     Side effects: creates a tentative calendar event. Throws SlotTakenError
                   if the slot is no longer free.
@@ -195,7 +195,7 @@ const PENDING_COLOR = "5"; // yellow
 const CONFIRMED_COLOR = "10"; // green
 const APPOINTMENT_TITLE = "Referral appointment";
 
-export async function requestAppointment(doctor, slot, { confirmUrl, declineUrl }) {
+export async function requestAppointment(doctor, slot) {
   // The patient picked from slots fetched a little while ago. Check again so
   // two patients cannot request the same time.
   const busy = await getBusyTimes(doctor.calendarId, slot.start, slot.end);
@@ -214,9 +214,7 @@ export async function requestAppointment(doctor, slot, { confirmUrl, declineUrl 
       colorId: PENDING_COLOR,
       description: [
         "A patient asked for this time. It is held until you answer.",
-        "",
-        `Confirm: ${confirmUrl}`,
-        `Decline: ${declineUrl}`,
+        "Approve it or ask for another time in the app, under Incoming patients.",
       ].join("\n"),
       start: { dateTime: slot.start.toISOString(), timeZone: timezone },
       end: { dateTime: slot.end.toISOString(), timeZone: timezone },
