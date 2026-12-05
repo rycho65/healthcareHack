@@ -12,9 +12,11 @@
  *   Test it:   node --env-file=.env send-imessage.mjs "hello from my laptop"
  *
  * Function Dictionary
- *   sendImessage(messageText)
- *     Purpose:      text one message to the phone number in SENDBLUE_TO_NUMBER.
- *     Parameter:    messageText, a non-empty string.
+ *   sendImessage(messageText, toNumber)
+ *     Purpose:      text one message to toNumber, or to SENDBLUE_TO_NUMBER if not given.
+ *     Parameters:   messageText, a non-empty string; toNumber, like "+12015550123" (optional).
+ *   phoneForTexting(phone)
+ *     Purpose:      turn "(201) 555-0123" into "+12015550123", or null if it is not a US number.
  *     Returns:      a Promise of Sendblue's reply object (includes status, e.g. "QUEUED").
  *     Side effects: sends a real text. Throws if a setting is missing or Sendblue rejects the request.
  *
@@ -31,7 +33,7 @@
  *   Concepts: "async" lets the function use "await" to wait for the network, so callers
  *             must also "await" it. "export" lets other files import it.
  */
-export async function sendImessage(messageText) {
+export async function sendImessage(messageText, toNumber = process.env.SENDBLUE_TO_NUMBER) {
   // process.env is Node's object of environment variables. The --env-file flag fills it from .env.
   // This "destructuring" syntax pulls four of them into four constants with the same names.
   const { SENDBLUE_API_KEY, SENDBLUE_API_SECRET, SENDBLUE_FROM_NUMBER, SENDBLUE_TO_NUMBER } = process.env;
@@ -52,7 +54,7 @@ export async function sendImessage(messageText) {
     },
     // JSON.stringify() turns the JavaScript object into the JSON text sent over the network.
     body: JSON.stringify({
-      number: SENDBLUE_TO_NUMBER,
+      number: toNumber,
       from_number: SENDBLUE_FROM_NUMBER,
       content: messageText,
     }),
@@ -67,6 +69,19 @@ export async function sendImessage(messageText) {
   }
 
   return sendblueReply;
+}
+
+/*
+ * phoneForTexting
+ *   Purpose: write a US phone number the way Sendblue wants it, "+1" and ten digits.
+ *   Input:   phone, as typed, e.g. "(201) 555-0123" or "201-555-0123".
+ *   Output:  "+12015550123", or null when it is not ten digits (eleven starting with 1).
+ */
+export function phoneForTexting(phone) {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  if (digits.length === 10) return "+1" + digits;
+  if (digits.length === 11 && digits.startsWith("1")) return "+" + digits;
+  return null;
 }
 
 // import.meta.main is a Node feature: true only when this file is the one being run,

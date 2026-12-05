@@ -44,13 +44,15 @@ const DOCTORS = [
   },
 ];
 
-// Doctor A's patients. Made up; the phone numbers are 555 test numbers.
+// Doctor A's patients. Made up, except Prisha LLM's phone: the demo texts her
+// patient link to it, so it is the team's test phone (SENDBLUE_TO_NUMBER).
+// The others are 555 numbers and are never texted.
 const PATIENTS = [
   {
     name: "Prisha LLM",
     insurance: "Aetna",
     location: "214 W 23rd St, New York, NY 10011",
-    contactInfo: { phone: "(917) 555-0142" },
+    contactInfo: { phone: "(201) 675-1479" },
   },
   {
     name: "Omar Haddad",

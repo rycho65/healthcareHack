@@ -105,7 +105,10 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
       <Modal title="Referral sent" onClose={onClose}>
         <p className="mt-5 text-center text-lead">{patient.name} was referred to {doctor.name}.</p>
         <p className="mt-2 text-center text-muted">
-          {person(patient).first} gets a link to pick a time. Once they do, {doctor.name} sees them in Incoming patients.
+          {referral.text?.sent
+            ? 'We texted ' + person(patient).first + ' a link to pick a time.'
+            : person(patient).first + ' was not texted (' + (referral.text?.reason || 'no text sent') + '). Open their link below instead.'}
+          {' '}Once they pick a time, {doctor.name} sees them in Incoming patients.
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-6">
           {/* Demo: opens the page the patient's text links to, in a new tab. */}

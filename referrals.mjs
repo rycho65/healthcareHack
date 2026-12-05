@@ -36,6 +36,14 @@ createReferral({ referringDoctor, doctorId, patient, reason, timeline })
              updated. The patient is added to the referring doctor's list.
     Returns: a Promise of the saved Referral (populated)
 
+textPatientLink(referral)
+    Purpose: text the patient their link (Sendblue). For the demo it only texts
+             the team's test phone, SENDBLUE_TO_NUMBER; other numbers are skipped.
+             The link starts with PATIENT_APP_URL, the front end's address as the
+             patient's phone can reach it.
+    Returns: a Promise of { sent: true, to } or { sent: false, reason }. Never
+             throws: a failed text does not undo the referral.
+
 referralForPatient(token)
     Purpose: the referral a patient's link points to, or null.
 
@@ -69,6 +77,7 @@ import { rankByDistance } from "./findDoctors.mjs";
 import { geocode, milesBetween } from "./geo.mjs";
 import { cancelAppointment, getOpenSlots } from "./calendar.mjs";
 import { requestAppointmentFor, respondToAppointment } from "./appointments.mjs";
+import { phoneForTexting, sendImessage } from "./send-imessage.mjs";
 
 export class ReferralError extends Error {
   constructor(message, status = 400) {
@@ -166,6 +175,33 @@ export async function createReferral({ referringDoctor, doctorId, patient: detai
     patientToken: randomBytes(18).toString("base64url"),
   });
   return referral.populate(POPULATE);
+}
+
+// ---- Texting the patient their link ----------------------------------------
+
+export function patientLink(referral) {
+  const base = (process.env.PATIENT_APP_URL || "http://localhost:5173").replace(/\/+$/, "");
+  return `${base}/patient?r=${encodeURIComponent(referral.patientToken)}`;
+}
+
+export async function textPatientLink(referral) {
+  const to = phoneForTexting(referral.patient.contactInfo?.phone);
+  if (!to) return { sent: false, reason: "The patient's phone number is not a US number." };
+  // Demo safety: never text anyone but the team's test phone.
+  if (to !== phoneForTexting(process.env.SENDBLUE_TO_NUMBER)) {
+    return { sent: false, reason: "Texts only go to the demo phone (SENDBLUE_TO_NUMBER)." };
+  }
+  const first = referral.patient.name.split(" ")[0];
+  const message =
+    `Hi ${first}, ${referral.referringDoctor.name} is referring you to ${referral.doctor.name} ` +
+    `(${referral.doctor.specialty}). Pick an appointment time here: ${patientLink(referral)}`;
+  try {
+    await sendImessage(message, to);
+    return { sent: true, to };
+  } catch (err) {
+    console.error("Could not text the patient:", err.message);
+    return { sent: false, reason: err.message };
+  }
 }
 
 // ---- The patient ------------------------------------------------------------

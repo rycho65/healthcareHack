@@ -28,7 +28,9 @@ GET  /api/patients                     the signed-in doctor's patients
 POST /api/referrals                    { doctorId, name, phone, insurance,
                                          location, reason, timeline }
                                        -> the referral. The same name and phone
-                                       means the same patient.
+                                       means the same patient. Also texts the
+                                       patient their link; `text` says whether
+                                       it went: { sent, to } or { sent, reason }.
 
 Doctor B, receiving (signed in):
 GET  /api/incoming                     referrals to me where a time is picked
@@ -75,6 +77,7 @@ import {
   referralForPatient,
   referralStatus,
   searchDoctors,
+  textPatientLink,
 } from "./referrals.mjs";
 
 // The standard insurance names every Doctor.insurance entry uses.
@@ -230,7 +233,9 @@ api.post("/referrals", requireDoctor, async (req, res) => {
     reason: text(body.reason),
     timeline: text(body.timeline),
   });
-  res.status(201).json(doctorReferral(referral));
+  // Text the patient their link; the referral is saved whether or not it sends.
+  const texted = await textPatientLink(referral);
+  res.status(201).json({ ...doctorReferral(referral), text: texted });
 });
 
 // ---- Doctor B: receiving ----------------------------------------------------
