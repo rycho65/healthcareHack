@@ -17,13 +17,18 @@ GET  /api/demo-doctors                 the doctors a tab can sign in as
 GET  /api/me                           the signed-in doctor
 
 Doctor A, referring (signed in):
+GET  /api/options                      choices for the Refer page: specialties,
+                                       insurance names, my patients
 GET  /api/specialties                  every specialty on file
-GET  /api/doctors?specialty=&maxMiles= doctors to refer to (bookable, then nearest
-                                       first), with each one's nextOpening
+GET  /api/doctors                      doctors to refer to: bookable first, then
+       ?specialty= &insurance=         nearest to `address` (default: my clinic),
+       &address= &maxMiles=            each with its nextOpening -> { total, doctors }
 GET  /api/doctors/:id/slots            a doctor's open times ([] if no calendar)
 GET  /api/patients                     the signed-in doctor's patients
-POST /api/referrals                    { doctorId, patientId | newPatient,
-                                         reason, timeline } -> the referral
+POST /api/referrals                    { doctorId, name, phone, insurance,
+                                         location, reason, timeline }
+                                       -> the referral. The same name and phone
+                                       means the same patient.
 
 Doctor B, receiving (signed in):
 GET  /api/incoming                     referrals to me where a time is picked
@@ -55,6 +60,7 @@ doctorReferral(referral) / patientReferral(referral, openSlots)
 */
 
 import express from "express";
+import { readFile } from "node:fs/promises";
 import mongoose from "mongoose";
 import { Doctor, Patient } from "./db.mjs";
 import {
@@ -70,6 +76,15 @@ import {
   referralStatus,
   searchDoctors,
 } from "./referrals.mjs";
+
+// The standard insurance names every Doctor.insurance entry uses.
+const insurances = JSON.parse(await readFile(new URL("./data/insurances.json", import.meta.url), "utf8"));
+
+// Anything that is not a string (missing, or an object) becomes "".
+const text = (value) => (typeof value === "string" ? value.trim() : "");
+
+// The most doctors one search returns.
+const MAX_RESULTS = 25;
 
 export const api = express.Router();
 
@@ -90,6 +105,14 @@ export function publicDoctor(doctor) {
     hasCalendar: !!doctor.calendarId,
   };
 }
+
+const patientJson = (p) => ({
+  id: String(p._id),
+  name: p.name,
+  phone: p.contactInfo?.phone ?? "",
+  insurance: p.insurance,
+  location: p.location,
+});
 
 const slotJson = (slot) => ({ start: slot.start.toISOString(), end: slot.end.toISOString() });
 
@@ -148,27 +171,43 @@ api.get("/me", requireDoctor, (req, res) => {
 
 // ---- Doctor A: referring ----------------------------------------------------
 
+api.get("/options", requireDoctor, async (req, res) => {
+  const [specialties, patients] = await Promise.all([
+    Doctor.distinct("specialty"),
+    Patient.find({ doctors: req.doctor._id }).sort({ name: 1 }).lean(),
+  ]);
+  res.json({ specialties: specialties.sort(), insurances, patients: patients.map(patientJson) });
+});
+
 api.get("/specialties", requireDoctor, async (req, res) => {
   res.json((await Doctor.distinct("specialty")).sort());
 });
 
 api.get("/doctors", requireDoctor, async (req, res) => {
-  const maxMiles = req.query.maxMiles ? Number(req.query.maxMiles) : null;
+  const maxMiles = Number(text(req.query.maxMiles)) || null;
+  const from = text(req.query.address) || req.doctor.location;
   const doctors = await searchDoctors({
-    from: req.doctor.location,
-    specialty: String(req.query.specialty ?? ""),
-    maxMiles: Number.isFinite(maxMiles) ? maxMiles : null,
+    from,
+    specialty: text(req.query.specialty),
+    insurance: text(req.query.insurance),
+    maxMiles,
     exclude: [req.doctor._id],
   });
   // Only doctors with a linked calendar have openings to show; look up just
   // the first one for each.
   const list = await Promise.all(
-    doctors.slice(0, 50).map(async (d) => {
+    doctors.slice(0, MAX_RESULTS).map(async (d) => {
       const [next] = d.calendarId ? await openSlotsFor(d, { limit: 1 }) : [];
-      return { ...publicDoctor(d), clinic: d.clinic || d.institution, distanceMiles: d.distanceMiles, nextOpening: next ? slotJson(next) : null };
+      return {
+        ...publicDoctor(d),
+        institution: d.institution,
+        clinic: d.clinic || d.institution,
+        distanceMiles: d.distanceMiles,
+        nextOpening: next ? slotJson(next) : null,
+      };
     }),
   );
-  res.json(list);
+  res.json({ total: doctors.length, from, doctors: list });
 });
 
 api.get("/doctors/:id/slots", requireDoctor, async (req, res) => {
@@ -179,12 +218,18 @@ api.get("/doctors/:id/slots", requireDoctor, async (req, res) => {
 
 api.get("/patients", requireDoctor, async (req, res) => {
   const patients = await Patient.find({ doctors: req.doctor._id }).sort({ name: 1 }).lean();
-  res.json(patients.map((p) => ({ id: String(p._id), name: p.name, phone: p.contactInfo?.phone ?? "", insurance: p.insurance, location: p.location })));
+  res.json(patients.map(patientJson));
 });
 
 api.post("/referrals", requireDoctor, async (req, res) => {
-  const { doctorId, patientId, newPatient, reason, timeline } = req.body ?? {};
-  const referral = await createReferral({ referringDoctor: req.doctor, doctorId, patientId, newPatient, reason, timeline });
+  const body = req.body ?? {};
+  const referral = await createReferral({
+    referringDoctor: req.doctor,
+    doctorId: text(body.doctorId),
+    patient: { name: text(body.name), phone: text(body.phone), insurance: text(body.insurance), location: text(body.location) },
+    reason: text(body.reason),
+    timeline: text(body.timeline),
+  });
   res.status(201).json(doctorReferral(referral));
 });
 

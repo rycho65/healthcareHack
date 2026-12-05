@@ -9,7 +9,7 @@ export default defineConfig({
     // the front end can call fetch('/api/...') without naming another port.
     // Set API_URL to point somewhere else, e.g. API_URL=http://localhost:3100.
     proxy: {
-      '/api': process.env.API_URL || 'http://localhost:3000',
+      '/api': process.env.API_URL || 'http://127.0.0.1:3000',
     },
   },
 });

@@ -30,7 +30,7 @@ const DOCTORS = [
     clinic: "Chelsea Primary Care",
     location: "200 W 20th St, New York, NY 10011",
     portrait: "/portraits/feefee_sq.svg",
-    insurance: ["Aetna", "Cigna", "Empire BCBS", "UnitedHealthcare"],
+    insurance: ["Aetna", "Cigna", "Anthem Blue Cross Blue Shield", "UnitedHealthcare"],
   },
   {
     demoLabel: "Doctor B",
@@ -39,7 +39,7 @@ const DOCTORS = [
     clinic: "Eastside Heart Center",
     location: "410 E 61st St, New York, NY 10065",
     portrait: "/portraits/ryanalex_sq.svg",
-    insurance: ["Aetna", "Cigna", "Empire BCBS"],
+    insurance: ["Aetna", "Cigna", "Anthem Blue Cross Blue Shield", "Healthfirst"],
     calendarId: process.env.GOOGLE_TEST_CALENDAR_ID,
   },
 ];
@@ -48,19 +48,19 @@ const DOCTORS = [
 const PATIENTS = [
   {
     name: "Prisha LLM",
-    insurance: "Aetna Choice POS II",
+    insurance: "Aetna",
     location: "214 W 23rd St, New York, NY 10011",
     contactInfo: { phone: "(917) 555-0142" },
   },
   {
     name: "Omar Haddad",
-    insurance: "Empire BCBS PPO",
+    insurance: "Anthem Blue Cross Blue Shield",
     location: "31-18 37th Ave, Queens, NY 11101",
     contactInfo: { phone: "(646) 555-0117" },
   },
   {
     name: "June Castellanos",
-    insurance: "Cigna Open Access Plus",
+    insurance: "Cigna",
     location: "402 Atlantic Ave, Brooklyn, NY 11217",
     contactInfo: { phone: "(718) 555-0163" },
   },

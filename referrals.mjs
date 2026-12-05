@@ -20,17 +20,20 @@ links in the calendar event instead of the app):
 
 FUNCTION DICTIONARY
 -------------------
-searchDoctors({ from, specialty, maxMiles, exclude })
-    Purpose: doctors of a specialty, nearest to `from` (an address) first;
-             doctors whose calendar is linked come before the rest.
+searchDoctors({ from, specialty, insurance, maxMiles, exclude })
+    Purpose: doctors of a specialty (and taking `insurance`, if given),
+             nearest to `from` (an address) first; doctors whose calendar is
+             linked come before the rest.
     Returns: a Promise of Doctor objects plus distanceMiles (null if unknown)
+    Throws ReferralError if `from` cannot be found on the map.
 
 openSlotsFor(doctor, options)
     Purpose: the doctor's open appointment times, or [] without a calendar.
 
-createReferral({ referringDoctor, doctorId, patientId, newPatient, reason, timeline })
-    Purpose: save a referral. Adds a new patient to the referring doctor's
-             list when newPatient is given instead of patientId.
+createReferral({ referringDoctor, doctorId, patient, reason, timeline })
+    Purpose: save a referral. patient is { name, phone, insurance, location };
+             the same name and phone means the same patient, whose details are
+             updated. The patient is added to the referring doctor's list.
     Returns: a Promise of the saved Referral (populated)
 
 referralForPatient(token)
@@ -92,9 +95,13 @@ async function coordinatesFor(address) {
   return coordinateCache.get(address);
 }
 
-export async function searchDoctors({ from, specialty, maxMiles = null, exclude = [] }) {
-  const doctors = await Doctor.find({ specialty, _id: { $nin: exclude } }).lean();
+export async function searchDoctors({ from, specialty, insurance, maxMiles = null, exclude = [] }) {
+  const filter = { specialty, _id: { $nin: exclude } };
+  // Matches when the doctor's insurance list contains this name.
+  if (insurance) filter.insurance = insurance;
+  const doctors = await Doctor.find(filter).lean();
   const origin = from ? await coordinatesFor(from) : null;
+  if (from && !origin) throw new ReferralError(`Could not find the address "${from}". Include the city and ZIP.`);
 
   // rankByDistance knows the coordinates of the scraped doctors' buildings
   // (data/locations.json). The demo doctors are not in that file, so their
@@ -130,7 +137,7 @@ const POPULATE = ["referringDoctor", "doctor", "patient", "appointment"];
 
 // ---- Doctor A: referring ----------------------------------------------------
 
-export async function createReferral({ referringDoctor, doctorId, patientId, newPatient, reason, timeline }) {
+export async function createReferral({ referringDoctor, doctorId, patient: details, reason, timeline }) {
   if (!mongoose.isValidObjectId(doctorId) || !(await Doctor.exists({ _id: doctorId }))) {
     throw new ReferralError("Choose a doctor to refer to.");
   }
@@ -138,27 +145,17 @@ export async function createReferral({ referringDoctor, doctorId, patientId, new
     throw new ReferralError("You cannot refer a patient to yourself.");
   }
 
-  let patient;
-  if (patientId) {
-    // Only the referring doctor's own patients can be picked from the list.
-    patient = mongoose.isValidObjectId(patientId)
-      ? await Patient.findOne({ _id: patientId, doctors: referringDoctor._id })
-      : null;
-    if (!patient) throw new ReferralError("That patient is not on your list.");
-  } else {
-    const { name, phone, insurance, location } = newPatient ?? {};
-    if (![name, phone, insurance, location].every((v) => typeof v === "string" && v.trim())) {
-      throw new ReferralError("Enter the patient's name, phone, insurance and home address.");
-    }
-    patient = await Patient.create({
-      name: name.trim(),
-      insurance: insurance.trim(),
-      location: location.trim(),
-      contactInfo: { phone: phone.trim() },
-      doctors: [referringDoctor._id],
-    });
-    await Doctor.updateOne({ _id: referringDoctor._id }, { $addToSet: { patients: patient._id } });
+  const { name, phone, insurance, location } = details ?? {};
+  if (![name, phone, insurance, location].every((v) => typeof v === "string" && v.trim())) {
+    throw new ReferralError("Enter the patient's name, phone, insurance and home address.");
   }
+  // The same name and phone number means the same patient.
+  const patient = await Patient.findOneAndUpdate(
+    { name: name.trim(), "contactInfo.phone": phone.trim() },
+    { $set: { insurance: insurance.trim(), location: location.trim() }, $addToSet: { doctors: referringDoctor._id } },
+    { upsert: true, returnDocument: "after", runValidators: true },
+  );
+  await Doctor.updateOne({ _id: referringDoctor._id }, { $addToSet: { patients: patient._id } });
 
   const referral = await Referral.create({
     referringDoctor: referringDoctor._id,

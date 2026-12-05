@@ -4,8 +4,11 @@
 //
 //   apiGet('/me')                       -> GET  /api/me
 //   apiPost('/referrals', { ... })      -> POST /api/referrals with a JSON body
+//   api('/options', { signal })         -> GET, or POST when `body` is given
 //
-// Both return the parsed JSON, or throw an ApiError with the server's message.
+// All return the parsed JSON, or throw an ApiError with the server's message.
+// Pass an AbortController's `signal` to cancel a request that is no longer
+// needed (for example when the search changes before the answer arrives).
 
 // The signed-in doctor is kept in sessionStorage, which belongs to one browser
 // tab: two tabs of the same browser can be signed in as different doctors,
@@ -37,7 +40,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, signal) {
   const headers = {};
   const doctorId = signedInDoctorId();
   if (doctorId) headers['X-Doctor-Id'] = doctorId;
@@ -45,8 +48,9 @@ async function request(method, path, body) {
 
   let response;
   try {
-    response = await fetch('/api' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  } catch {
+    response = await fetch('/api' + path, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
     throw new ApiError('Cannot reach the server. Is it running (npm start in the project folder)?', 0);
   }
 
@@ -59,5 +63,6 @@ async function request(method, path, body) {
   return data;
 }
 
-export const apiGet = (path) => request('GET', path);
-export const apiPost = (path, body = {}) => request('POST', path, body);
+export const apiGet = (path, { signal } = {}) => request('GET', path, undefined, signal);
+export const apiPost = (path, body = {}, { signal } = {}) => request('POST', path, body, signal);
+export const api = (path, { body, signal } = {}) => (body ? apiPost(path, body, { signal }) : apiGet(path, { signal }));
