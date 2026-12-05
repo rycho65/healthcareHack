@@ -14,6 +14,8 @@ Records point at each other by id instead of copying each other's data:
     Doctor  --network-->       Doctor
     Patient --doctors-->       Doctor
     Patient --visitStats-->    VisitStats
+    Appointment --patient-->   Patient
+    Appointment --doctor-->    Doctor
     Message (stands alone for now)
 
 MongoDB gives every record a unique id automatically, in the field "_id"
@@ -59,6 +61,14 @@ Message
     Represents: one message passed between doctors.
     Fields: text
     Why: its own collection so sender and receiver can be added later.
+
+Appointment
+    Represents: one appointment a patient asked for, from request to answer.
+    Fields: patient, doctor, start, end, status, googleEventId,
+            responseToken, respondedAt
+    Why: an appointment starts as a request ("requested") that the doctor
+         confirms or declines, so its status has to be stored somewhere.
+         See appointments.mjs for how it moves between statuses.
 */
 
 // mongoose is a third-party library on top of the official MongoDB driver.
@@ -119,12 +129,39 @@ const messageSchema = new Schema(
   { timestamps: true },
 );
 
+const appointmentSchema = new Schema(
+  {
+    patient: { ...pointerTo("Patient"), required: true },
+    doctor: { ...pointerTo("Doctor"), required: true },
+    start: { type: Date, required: true },
+    end: { type: Date, required: true },
+    // requested: waiting for the doctor (a PENDING hold is on their calendar)
+    // confirmed: the doctor accepted
+    // declined:  the doctor said no, and the hold was removed
+    // cancelled: called off after being requested or confirmed
+    status: {
+      type: String,
+      enum: ["requested", "confirmed", "declined", "cancelled"],
+      default: "requested",
+    },
+    // The id of the event on the doctor's Google Calendar.
+    googleEventId: String,
+    // A random secret inside the doctor's Confirm / Decline links, so that
+    // only someone holding the link can answer the request.
+    responseToken: { type: String, required: true },
+    // When the doctor confirmed or declined.
+    respondedAt: Date,
+  },
+  { timestamps: true },
+);
+
 // model(name, schema) creates the object that talks to one collection.
 // MongoDB names the collection after it: "Doctor" is stored in "doctors".
 export const Doctor = model("Doctor", doctorSchema);
 export const Patient = model("Patient", patientSchema);
 export const VisitStats = model("VisitStats", visitStatsSchema);
 export const Message = model("Message", messageSchema);
+export const Appointment = model("Appointment", appointmentSchema);
 
 // Purpose: connect this program to MongoDB.
 // Input: the MONGODB_URI environment variable (the secret connection string).

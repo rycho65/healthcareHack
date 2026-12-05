@@ -36,6 +36,29 @@ bookAppointment(doctor, slot, details)
     Side effects: creates a calendar event. Does not check that the slot is
                   still free: call getOpenSlots first.
 
+requestAppointment(doctor, slot, links)
+    Purpose: put a PENDING hold on the doctor's calendar that they can
+             confirm or decline, instead of booking outright.
+    Parameters: doctor, slot ({ start, end }), links ({ confirmUrl,
+                declineUrl }: the pages the doctor opens to answer)
+    Returns: a Promise of the created Google event (save event.id)
+    Side effects: creates a tentative calendar event. Throws SlotTakenError
+                  if the slot is no longer free.
+
+confirmAppointment(doctor, eventId)
+    Purpose: turn a PENDING hold into a confirmed appointment.
+    Returns: a Promise of the updated Google event
+    Side effects: edits the event's title, status, color and description.
+
+cancelAppointment(doctor, eventId)
+    Purpose: remove an appointment or hold from the doctor's calendar.
+    Returns: a Promise that finishes when the event is gone
+    Side effects: deletes the event. An event that is already gone is fine.
+
+SlotTakenError
+    An Error subclass thrown by requestAppointment when someone else took the
+    slot after it was offered. Callers can offer the patient other times.
+
 formatSlot(slot, timezone)
     Purpose: turn a slot into short text for a message, e.g. "Wed, Dec 9, 10:00 AM".
     Returns: a string
@@ -158,6 +181,76 @@ export async function bookAppointment(doctor, slot, details = {}) {
     },
   });
   return data;
+}
+
+export class SlotTakenError extends Error {
+  constructor(slot) {
+    super(`The slot starting ${slot.start.toISOString()} is no longer free.`);
+    this.name = "SlotTakenError";
+  }
+}
+
+// Google Calendar's built-in event colors, by id.
+const PENDING_COLOR = "5"; // yellow
+const CONFIRMED_COLOR = "10"; // green
+const APPOINTMENT_TITLE = "Referral appointment";
+
+export async function requestAppointment(doctor, slot, { confirmUrl, declineUrl }) {
+  // The patient picked from slots fetched a little while ago. Check again so
+  // two patients cannot request the same time.
+  const busy = await getBusyTimes(doctor.calendarId, slot.start, slot.end);
+  if (busy.length > 0) throw new SlotTakenError(slot);
+
+  const calendar = await getCalendar();
+  const timezone = doctor.timezone || "America/New_York";
+
+  // The hold blocks the time (it shows as busy), so getOpenSlots stops
+  // offering it while the doctor decides.
+  const { data } = await calendar.events.insert({
+    calendarId: doctor.calendarId,
+    requestBody: {
+      summary: `PENDING: ${APPOINTMENT_TITLE}`,
+      status: "tentative",
+      colorId: PENDING_COLOR,
+      description: [
+        "A patient asked for this time. It is held until you answer.",
+        "",
+        `Confirm: ${confirmUrl}`,
+        `Decline: ${declineUrl}`,
+      ].join("\n"),
+      start: { dateTime: slot.start.toISOString(), timeZone: timezone },
+      end: { dateTime: slot.end.toISOString(), timeZone: timezone },
+    },
+  });
+  return data;
+}
+
+export async function confirmAppointment(doctor, eventId) {
+  const calendar = await getCalendar();
+  // patch changes only the fields given and leaves the rest of the event alone.
+  const { data } = await calendar.events.patch({
+    calendarId: doctor.calendarId,
+    eventId,
+    requestBody: {
+      summary: APPOINTMENT_TITLE,
+      status: "confirmed",
+      colorId: CONFIRMED_COLOR,
+      description: `Confirmed through the referral app on ${new Date().toLocaleString("en-US", {
+        timeZone: doctor.timezone || "America/New_York",
+      })}.`,
+    },
+  });
+  return data;
+}
+
+export async function cancelAppointment(doctor, eventId) {
+  const calendar = await getCalendar();
+  try {
+    await calendar.events.delete({ calendarId: doctor.calendarId, eventId });
+  } catch (error) {
+    // 404 / 410 mean the event is already gone, which is the goal anyway.
+    if (error.code !== 404 && error.code !== 410) throw error;
+  }
 }
 
 export function formatSlot(slot, timezone = "America/New_York") {
