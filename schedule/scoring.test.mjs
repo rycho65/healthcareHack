@@ -111,3 +111,17 @@ test("Model F: an urgent referral prefers the sooner slot, an elective one the b
   assert.equal(scoreOptions(options, { acuity: "URGENT" })[0].name, "fine, tomorrow");
   assert.equal(scoreOptions(options, { acuity: "ELECTIVE" })[0].name, "great, far off");
 });
+
+test("Model F: an unknown distance earns no proximity, a missing wait counts as typical", () => {
+  const base = { quality: 4.5, seenBefore: false, daysOut: 3 };
+  const [unknown] = scoreOptions([{ ...base, distanceMiles: null, waitMinutes: undefined }]);
+  assert.equal(unknown.breakdown.proximity, 0);
+  close(unknown.breakdown.shortWait, 0.15 * Math.exp(-20 / 30));
+  assert.ok(Number.isFinite(unknown.score));
+
+  const ranked = scoreOptions([
+    { name: "unknown", ...base, distanceMiles: null, waitMinutes: 20 },
+    { name: "one mile", ...base, distanceMiles: 1, waitMinutes: 20 },
+  ]);
+  assert.equal(ranked[0].name, "one mile");
+});

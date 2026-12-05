@@ -4,7 +4,6 @@ import Header from '../components/Headers.jsx';
 import Avatar, { Initials } from '../components/Avatar.jsx';
 import Choice from '../components/Choice.jsx';
 import Modal from '../components/Modal.jsx';
-import { TIMELINES } from '../data/mock.js';
 import { api } from '../lib/api.js';
 import { groupByDay, slotLabel } from '../lib/format.js';
 import { person } from '../lib/referral.js';
@@ -16,6 +15,11 @@ const DISTANCES = [
   { value: null, label: 'Any distance' },
 ];
 const BLANK = { name: '', phone: '', insurance: '', location: '' };
+
+// { value: "SEMI-URGENT", withinDays: 7 } -> "Semi-urgent, 7 days"
+const acuityName = (value) => value[0] + value.slice(1).toLowerCase();
+const dayCount = (n) => n + (n === 1 ? ' day' : ' days');
+const acuityChoices = (acuities) => acuities.map((a) => ({ value: a.value, label: acuityName(a.value) + ', ' + dayCount(a.withinDays) }));
 
 // "Marwah Abdalla, MD" -> "MA"
 const initials = (name) => person({ name: name.split(',')[0] }).initials;
@@ -66,10 +70,10 @@ function Field({ label, value, onChange, type = 'text' }) {
 }
 
 // Pop-up: the chosen doctor, then the referral form.
-function ReferForm({ doctor, options, onClose, onSaved }) {
+// `acuity` is shared with the search, so the list behind is ranked for it.
+function ReferForm({ doctor, options, acuity, onAcuity, onClose, onSaved }) {
   const [patient, setPatient] = useState(BLANK);
   const [reason, setReason] = useState('');
-  const [timeline, setTimeline] = useState(TIMELINES[1]);
   const [status, setStatus] = useState('editing'); // editing | sending | sent
   const [error, setError] = useState('');
   const [referral, setReferral] = useState(null); // the saved referral
@@ -91,7 +95,7 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
     setStatus('sending');
     setError('');
     try {
-      setReferral(await api('/referrals', { body: { ...patient, reason, timeline, doctorId: doctor.id } }));
+      setReferral(await api('/referrals', { body: { ...patient, reason, acuity, doctorId: doctor.id } }));
       setStatus('sent');
       onSaved();
     } catch (err) {
@@ -167,8 +171,8 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
             className="mt-1 block w-full resize-none rounded border-0 bg-phone px-3 py-2"
           />
         </label>
-        <div className="label mt-3">Recommended timeline</div>
-        <Choice label="Recommended timeline" options={TIMELINES.map((t) => ({ value: t, label: t }))} value={timeline} onChange={setTimeline} />
+        <div className="label mt-3">Urgency, and how soon to be seen</div>
+        <Choice label="Urgency" options={acuityChoices(options.acuities)} value={acuity} onChange={onAcuity} />
         {error && <p role="alert" className="mt-2 font-medium text-accent-ink">{error}</p>}
         <button type="submit" className="btn-primary mt-4" disabled={!ready || status === 'sending'}>
           {status === 'sending' ? 'Saving...' : ready ? 'Send referral' : 'Fill in the patient details'}
@@ -179,13 +183,15 @@ function ReferForm({ doctor, options, onClose, onSaved }) {
 }
 
 // Filter doctors from the database, then click one to refer. Distances are
-// from the signed-in doctor's clinic unless an address is searched.
+// from the signed-in doctor's clinic unless an address is searched. The list
+// is ranked by the server's score for the chosen urgency (schedule/score.mjs).
 export default function Refer() {
-  const [options, setOptions] = useState({ specialties: [], insurances: [], patients: [] });
+  const [options, setOptions] = useState({ specialties: [], insurances: [], acuities: [], patients: [] });
   const [specialty, setSpecialty] = useState('Cardiology');
   const [typed, setTyped] = useState('');
   const [address, setAddress] = useState(''); // the address that was searched
   const [maxMiles, setMaxMiles] = useState(null);
+  const [acuity, setAcuity] = useState('ROUTINE');
   const [result, setResult] = useState(null); // { total, doctors }
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
@@ -201,14 +207,14 @@ export default function Refer() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ specialty, address, maxMiles: maxMiles ?? '' });
+    const query = new URLSearchParams({ specialty, address, maxMiles: maxMiles ?? '', acuity });
     setResult(null);
     setError('');
     api('/doctors?' + query, { signal: controller.signal })
       .then(setResult)
       .catch((err) => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
-  }, [specialty, address, maxMiles]);
+  }, [specialty, address, maxMiles, acuity]);
 
   const search = (e) => {
     e.preventDefault();
@@ -240,27 +246,42 @@ export default function Refer() {
           <span className="label">No farther than</span>
           <Choice label="No farther than" options={DISTANCES} value={maxMiles} onChange={setMaxMiles} />
         </div>
+        <div className="flex flex-wrap items-center justify-center gap-x-5">
+          <span className="label">Urgency, see within</span>
+          <Choice label="Urgency" options={acuityChoices(options.acuities)} value={acuity} onChange={setAcuity} />
+        </div>
 
         {error && <p role="alert" className="mt-5 font-medium text-accent-ink">{error}</p>}
         {!error && !result && <p className="mt-5 text-muted">Loading doctors...</p>}
         {!error && result && (
           <>
             <div className="label mt-4">
-              Showing {result.doctors.length} of {result.total}, distances from {address || 'your clinic'}. Doctors you can book online come first.
+              Showing {result.doctors.length} of {result.total}, distances from {address || 'your clinic'}. Best match first for
+              a visit within {dayCount(result.withinDays)}: rating, distance, office wait and how soon. Estimated openings are for doctors whose calendar is not linked.
             </div>
             <ul className="sheet mt-2 w-full max-w-[860px]">
-              {result.doctors.map((d) => (
+              {result.doctors.map((d, i) => (
                 <li key={d.id} className="border-t border-line-soft first:border-t-0">
                   <button type="button" onClick={() => setSelected(d)} className="flex w-full items-center gap-4 px-6 py-3 text-left text-ink hover:bg-[#f5f7fa]">
                     <Face doctor={d} size={44} />
                     <span className="min-w-0 flex-1">
                       <span className="block text-lead font-semibold">{d.name}</span>
                       <span className="label block truncate">{d.institution ? d.institution + ', ' : ''}{d.location}</span>
+                      {d.score != null && (
+                        <span className="label block truncate">
+                          {i === 0 && <span className="font-semibold text-brand">Best match. </span>}
+                          Rated {d.rating.toFixed(1)}, about {d.waitMinutes} min wait{d.seenBefore ? ', seen before' : ''}
+                        </span>
+                      )}
                     </span>
                     <span className="text-right whitespace-nowrap">
                       {d.distanceMiles != null && <span className="block font-semibold">{d.distanceMiles} mi</span>}
                       {d.nextOpening
-                        ? <span className="label block text-brand">Next opening {slotLabel(d.nextOpening.start, d.timezone)}</span>
+                        ? (
+                          <span className={'label block ' + (d.withinTarget === false ? 'text-accent-ink' : 'text-brand')}>
+                            {d.openingSimulated ? 'Estimated opening ' : 'Next opening '}{slotLabel(d.nextOpening.start, d.timezone)}{d.withinTarget === false ? ', past the target' : ''}
+                          </span>
+                        )
                         : <span className="label block">{d.hasCalendar ? 'No openings soon' : 'Calendar not linked'}</span>}
                     </span>
                   </button>
@@ -272,7 +293,7 @@ export default function Refer() {
         )}
       </main>
       {selected && (
-        <ReferForm doctor={selected} options={options} onClose={() => setSelected(null)} onSaved={() => setSaved((n) => n + 1)} />
+        <ReferForm doctor={selected} options={options} acuity={acuity} onAcuity={setAcuity} onClose={() => setSelected(null)} onSaved={() => setSaved((n) => n + 1)} />
       )}
     </Page>
   );

@@ -15,8 +15,10 @@ scoreOptions(options, { acuity })
         options     the shortlist, an array of
                     { quality, distanceMiles, waitMinutes, seenBefore, daysOut }
                       quality        from doctorQuality() (1 to 5)
-                      distanceMiles  patient to the doctor's office
-                      waitMinutes    from expectedWaitMinutes()
+                      distanceMiles  patient to the doctor's office; null or
+                                     missing (unknown) earns no proximity points
+                      waitMinutes    from expectedWaitMinutes(); missing counts
+                                     as the typical wait
                       seenBefore     true if the patient already sees this doctor
                       daysOut        days from today until the slot
                     Any other fields on an option (the doctor, the slot) are
@@ -34,7 +36,7 @@ scoreOptions(options, { acuity })
     across the shortlist: the best-rated doctor gets 1 and the worst gets 0.
 */
 
-import { SCORE } from "./constants.mjs";
+import { SCORE, WAIT } from "./constants.mjs";
 import { acuityLevel, delayCost } from "./predict.mjs";
 
 export function scoreOptions(options, { acuity } = {}) {
@@ -48,8 +50,12 @@ export function scoreOptions(options, { acuity } = {}) {
     .map((option) => {
       // Each factor is turned into a 0-to-1 value where 1 is best.
       const quality = highest === lowest ? 0.5 : (option.quality - lowest) / (highest - lowest);
-      const proximity = Math.exp(-option.distanceMiles / SCORE.farMiles);
-      const shortWait = Math.exp(-option.waitMinutes / SCORE.longWaitMinutes);
+      // An unknown distance must not look like "next door" (null / 3 is 0, and e^0 is 1).
+      const proximity = Number.isFinite(option.distanceMiles)
+        ? Math.exp(-Math.max(0, option.distanceMiles) / SCORE.farMiles)
+        : 0;
+      const waitMinutes = Number.isFinite(option.waitMinutes) ? option.waitMinutes : WAIT.typicalMinutes;
+      const shortWait = Math.exp(-waitMinutes / SCORE.longWaitMinutes);
 
       const breakdown = {
         quality: weights.quality * quality,

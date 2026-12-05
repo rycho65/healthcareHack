@@ -18,15 +18,24 @@ GET  /api/me                           the signed-in doctor
 
 Doctor A, referring (signed in):
 GET  /api/options                      choices for the Refer page: specialties,
-                                       insurance names, my patients
+                                       insurance names, acuity levels (each
+                                       with its withinDays), my patients
 GET  /api/specialties                  every specialty on file
-GET  /api/doctors                      doctors to refer to: bookable first, then
-       ?specialty= &insurance=         nearest to `address` (default: my clinic),
-       &address= &maxMiles=            each with its nextOpening -> { total, doctors }
+GET  /api/doctors                      doctors to refer to, best score first
+       ?specialty= &insurance=         (schedule/score.mjs) for this acuity
+       &address= &maxMiles=            (default ROUTINE); distances are from
+       &acuity= &patientId=            `address` (default: my clinic). Doctors
+                                       with no open time come last. Scored ones
+                                       carry nextOpening, rating, waitMinutes,
+                                       withinTarget, score and breakdown. A
+                                       doctor with no calendar gets a made-up
+                                       nextOpening (openingSimulated: true) so
+                                       it can be ranked; see rankDoctors
+                                       -> { total, from, acuity, withinDays, doctors }
 GET  /api/doctors/:id/slots            a doctor's open times ([] if no calendar)
 GET  /api/patients                     the signed-in doctor's patients
 POST /api/referrals                    { doctorId, name, phone, insurance,
-                                         location, reason, timeline }
+                                         location, reason, acuity }
                                        -> the referral. The same name and phone
                                        means the same patient. Also texts the
                                        patient their link; `text` says whether
@@ -74,14 +83,19 @@ import {
   offerAnotherTime,
   openSlotsFor,
   pickTime,
+  rankDoctors,
   referralForPatient,
   referralStatus,
-  searchDoctors,
+  slotsForReferral,
   textPatientLink,
 } from "./referrals.mjs";
+import { ACUITY } from "./schedule/constants.mjs";
 
 // The standard insurance names every Doctor.insurance entry uses.
 const insurances = JSON.parse(await readFile(new URL("./data/insurances.json", import.meta.url), "utf8"));
+
+// The acuity levels the Refer page offers, most urgent first.
+const acuities = Object.entries(ACUITY).map(([value, { withinDays }]) => ({ value, withinDays }));
 
 // Anything that is not a string (missing, or an object) becomes "".
 const text = (value) => (typeof value === "string" ? value.trim() : "");
@@ -125,6 +139,7 @@ function doctorReferral(referral) {
     id: String(referral._id),
     status: referralStatus(referral),
     reason: referral.reason ?? "",
+    acuity: referral.acuity ?? "",
     timeline: referral.timeline ?? "",
     referringDoctor: publicDoctor(referral.referringDoctor),
     doctor: publicDoctor(referral.doctor),
@@ -179,7 +194,7 @@ api.get("/options", requireDoctor, async (req, res) => {
     Doctor.distinct("specialty"),
     Patient.find({ doctors: req.doctor._id }).sort({ name: 1 }).lean(),
   ]);
-  res.json({ specialties: specialties.sort(), insurances, patients: patients.map(patientJson) });
+  res.json({ specialties: specialties.sort(), insurances, acuities, patients: patients.map(patientJson) });
 });
 
 api.get("/specialties", requireDoctor, async (req, res) => {
@@ -189,28 +204,37 @@ api.get("/specialties", requireDoctor, async (req, res) => {
 api.get("/doctors", requireDoctor, async (req, res) => {
   const maxMiles = Number(text(req.query.maxMiles)) || null;
   const from = text(req.query.address) || req.doctor.location;
-  const doctors = await searchDoctors({
+  const { acuity, withinDays, doctors } = await rankDoctors({
     from,
     specialty: text(req.query.specialty),
     insurance: text(req.query.insurance),
     maxMiles,
     exclude: [req.doctor._id],
+    acuity: text(req.query.acuity),
+    patientId: text(req.query.patientId),
+    referringDoctorId: req.doctor._id,
   });
-  // Only doctors with a linked calendar have openings to show; look up just
-  // the first one for each.
-  const list = await Promise.all(
-    doctors.slice(0, MAX_RESULTS).map(async (d) => {
-      const [next] = d.calendarId ? await openSlotsFor(d, { limit: 1 }) : [];
-      return {
-        ...publicDoctor(d),
-        institution: d.institution,
-        clinic: d.clinic || d.institution,
-        distanceMiles: d.distanceMiles,
-        nextOpening: next ? slotJson(next) : null,
-      };
-    }),
-  );
-  res.json({ total: doctors.length, from, doctors: list });
+  const list = doctors.slice(0, MAX_RESULTS).map((d) => ({
+    ...publicDoctor(d),
+    institution: d.institution,
+    clinic: d.clinic || d.institution,
+    distanceMiles: d.distanceMiles,
+    nextOpening: d.nextOpening ? slotJson(d.nextOpening) : null,
+    // The rest is only on doctors that were scored (those with an open time).
+    ...(d.score == null
+      ? { score: null }
+      : {
+          score: d.score,
+          breakdown: d.breakdown,
+          // True when nextOpening is made up (no linked calendar; demo only).
+          openingSimulated: d.openingSimulated,
+          rating: Math.round(d.quality * 10) / 10,
+          waitMinutes: Math.round(d.waitMinutes),
+          seenBefore: d.seenBefore,
+          withinTarget: d.daysOut <= withinDays,
+        }),
+  }));
+  res.json({ total: doctors.length, from, acuity, withinDays, doctors: list });
 });
 
 api.get("/doctors/:id/slots", requireDoctor, async (req, res) => {
@@ -231,6 +255,7 @@ api.post("/referrals", requireDoctor, async (req, res) => {
     doctorId: text(body.doctorId),
     patient: { name: text(body.name), phone: text(body.phone), insurance: text(body.insurance), location: text(body.location) },
     reason: text(body.reason),
+    acuity: text(body.acuity),
     timeline: text(body.timeline),
   });
   // Text the patient their link; the referral is saved whether or not it sends.
@@ -257,7 +282,7 @@ api.post("/incoming/:id/another-time", requireDoctor, async (req, res) => {
 api.get("/patient-link/:token", async (req, res) => {
   const referral = await referralForPatient(req.params.token);
   if (!referral) return res.status(404).json({ error: "This link is not valid." });
-  const openSlots = referralStatus(referral) === "sent" ? await openSlotsFor(referral.doctor) : [];
+  const openSlots = referralStatus(referral) === "sent" ? await slotsForReferral(referral) : [];
   res.json(patientReferral(referral, openSlots));
 });
 
@@ -267,7 +292,7 @@ api.post("/patient-link/:token/pick", async (req, res) => {
 
 api.post("/patient-link/:token/giveback", async (req, res) => {
   const referral = await givebackTime(req.params.token);
-  res.json(patientReferral(referral, await openSlotsFor(referral.doctor)));
+  res.json(patientReferral(referral, await slotsForReferral(referral)));
 });
 
 // Unknown /api routes get JSON, not the HTML 404 page.

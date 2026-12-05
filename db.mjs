@@ -83,7 +83,7 @@ Appointment
 Referral
     Represents: one doctor referring a patient to another doctor.
     Fields: referringDoctor, doctor (the specialist), patient, reason,
-            timeline, patientToken, appointment
+            acuity, timeline, patientToken, appointment
     Why: a referral exists before any time is picked. The patient opens a
          link carrying patientToken and picks a time, which creates the
          Appointment. The referral's status (sent / picked / approved) is
@@ -207,7 +207,11 @@ const referralSchema = new Schema(
     doctor: { ...pointerTo("Doctor"), required: true },
     patient: { ...pointerTo("Patient"), required: true },
     reason: String,
-    // e.g. "Within 2 weeks"
+    // The acuity level the referring doctor picked: a key of ACUITY in
+    // schedule/constants.mjs, e.g. "ROUTINE". It sets how soon the patient
+    // should be seen. Older referrals may not have one.
+    acuity: String,
+    // What the specialist reads, e.g. "Within 30 days (routine)".
     timeline: String,
     // A random secret in the patient's link. Whoever holds the link can see
     // this referral and pick a time, so it is long and unguessable.

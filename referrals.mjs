@@ -27,13 +27,39 @@ searchDoctors({ from, specialty, insurance, maxMiles, exclude })
     Returns: a Promise of Doctor objects plus distanceMiles (null if unknown)
     Throws ReferralError if `from` cannot be found on the map.
 
+rankDoctors({ acuity, patientId, referringDoctorId, ...search })
+    Purpose: searchDoctors(search), then ranked by the score in
+             schedule/score.mjs. Each bookable doctor is scored at their next
+             open time: rating, distance, typical wait, whether the patient
+             (patientId, optional, one of the referring doctor's) has seen them
+             before, and how soon the opening is for this acuity.
+             DEMO WORKAROUND: few doctors have a linked calendar, so a doctor
+             without one is scored at a made-up next opening
+             (simulatedOpening) and marked openingSimulated: true. It is for
+             ranking only: the patient still cannot book that doctor online.
+             Set SIMULATE_OPENINGS=false in .env to turn it off; those doctors
+             then go last, unscored.
+    Returns: a Promise of { acuity, withinDays, doctors }. Scored doctors come
+             first, best first, with nextOpening, openingSimulated, quality,
+             waitMinutes, daysOut, score and breakdown. Doctors with no open
+             time follow, nearest first, with nextOpening and score null.
+    Throws ReferralError on an unknown acuity level.
+
 openSlotsFor(doctor, options)
     Purpose: the doctor's open appointment times, or [] without a calendar.
 
-createReferral({ referringDoctor, doctorId, patient, reason, timeline })
+slotsForReferral(referral)
+    Purpose: the open times offered to the patient: those inside the
+             referral's acuity target ("see within N days"). If there are none,
+             or the referral has no acuity, the next two weeks instead, so the
+             patient can always book.
+
+createReferral({ referringDoctor, doctorId, patient, reason, acuity, timeline })
     Purpose: save a referral. patient is { name, phone, insurance, location };
              the same name and phone means the same patient, whose details are
              updated. The patient is added to the referring doctor's list.
+             acuity is an ACUITY level (schedule/constants.mjs); timeline is
+             then written from it, e.g. "Within 30 days (routine)".
     Returns: a Promise of the saved Referral (populated)
 
 textPatientLink(referral)
@@ -72,12 +98,15 @@ ReferralError
 
 import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
-import { Appointment, Doctor, Patient, Referral } from "./db.mjs";
+import { Appointment, Doctor, Patient, Referral, VisitStats } from "./db.mjs";
 import { rankByDistance } from "./findDoctors.mjs";
 import { geocode, milesBetween } from "./geo.mjs";
 import { cancelAppointment, getOpenSlots } from "./calendar.mjs";
 import { requestAppointmentFor, respondToAppointment } from "./appointments.mjs";
 import { phoneForTexting, sendImessage } from "./send-imessage.mjs";
+import { acuityLevel, doctorQuality, expectedWaitMinutes } from "./schedule/predict.mjs";
+import { scoreOptions } from "./schedule/score.mjs";
+import { URGENCY } from "./schedule/constants.mjs";
 
 export class ReferralError extends Error {
   constructor(message, status = 400) {
@@ -90,6 +119,25 @@ export class ReferralError extends Error {
 // Appointment length offered to patients, in minutes.
 const SLOT_MINUTES = 30;
 const SLOT_OPTIONS = { slotMinutes: SLOT_MINUTES, days: 14, limit: 40 };
+// The furthest ahead a calendar is read, however relaxed the acuity target.
+const MAX_SLOT_DAYS = 30;
+const DAY = 24 * 60 * 60_000;
+
+// ---- Acuity -----------------------------------------------------------------
+
+// "routine " -> { name: "ROUTINE", withinDays: 30, weight: 0.25 }.
+// Nothing given counts as the default level.
+function acuityFor(acuity) {
+  const name = String(acuity || URGENCY.defaultAcuity).trim().toUpperCase();
+  try {
+    return { name, ...acuityLevel(name) };
+  } catch (err) {
+    throw new ReferralError(err.message);
+  }
+}
+
+const timelineText = ({ name, withinDays }) =>
+  `Within ${withinDays} ${withinDays === 1 ? "day" : "days"} (${name.toLowerCase()})`;
 
 // ---- Finding doctors --------------------------------------------------------
 
@@ -133,6 +181,107 @@ export async function openSlotsFor(doctor, options = {}) {
   return doctor.calendarId ? getOpenSlots(doctor, { ...SLOT_OPTIONS, ...options }) : [];
 }
 
+export async function slotsForReferral(referral) {
+  if (referral.acuity) {
+    const { withinDays } = acuityFor(referral.acuity);
+    const days = Math.min(withinDays, MAX_SLOT_DAYS);
+    const latest = Date.now() + days * DAY;
+    // One more calendar day is read, because "within 1 day" asked in the
+    // afternoon reaches into tomorrow morning.
+    const slots = await openSlotsFor(referral.doctor, { days: days + 1 });
+    const inTarget = slots.filter((slot) => slot.start.getTime() <= latest);
+    if (inTarget.length) return inTarget;
+  }
+  return openSlotsFor(referral.doctor);
+}
+
+// DEMO WORKAROUND (see rankDoctors). On unless SIMULATE_OPENINGS=false.
+const SIMULATE_OPENINGS = process.env.SIMULATE_OPENINGS !== "false";
+
+// A made-up next opening for a doctor with no linked calendar: a weekday 1 to
+// 21 days ahead (sooner is more common), at a half-hour between about 9am and
+// 4pm Eastern. It depends only on the doctor's id and today's date, so the
+// same doctor shows the same opening all day.
+function simulatedOpening(doctor, now = Date.now()) {
+  // A small string hash (FNV-1a), turned into two numbers from 0 to 1.
+  let hash = 2166136261;
+  for (const char of String(doctor._id)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+  const a = (hash % 1000) / 1000;
+  const b = ((hash >>> 10) % 1000) / 1000;
+
+  const today = Math.floor(now / DAY) * DAY; // midnight UTC
+  const start = new Date(today + (1 + Math.floor(21 * a * a)) * DAY + (14 + Math.floor(b * 14) / 2) * 60 * 60_000);
+  // Saturday and Sunday move to Monday.
+  const weekday = start.getUTCDay();
+  if (weekday === 6) start.setTime(start.getTime() + 2 * DAY);
+  if (weekday === 0) start.setTime(start.getTime() + DAY);
+  return { start, end: new Date(start.getTime() + SLOT_MINUTES * 60_000) };
+}
+
+export async function rankDoctors({ acuity, patientId, referringDoctorId, ...search }) {
+  const level = acuityFor(acuity);
+  const doctors = await searchDoctors(search);
+  const bookable = doctors.filter((d) => d.calendarId);
+  const simulated = SIMULATE_OPENINGS ? doctors.filter((d) => !d.calendarId) : [];
+  const scoredIds = [...bookable, ...simulated].map((d) => d._id);
+
+  const [openings, visits, patient] = await Promise.all([
+    Promise.all(
+      bookable.map((d) =>
+        openSlotsFor(d, { limit: 1 }).then(
+          ([first]) => first ?? null,
+          // A calendar that cannot be read (no Google key on this machine, or
+          // not shared) must not break the whole search.
+          (err) => {
+            console.error(`Could not read ${d.name}'s calendar:`, err.message);
+            return SIMULATE_OPENINGS ? "simulate" : null;
+          },
+        ),
+      ),
+    ),
+    // Past visits to these doctors, for each one's typical in-office wait.
+    VisitStats.find({ doctor: { $in: scoredIds }, waitTimeMinutes: { $type: "number" } })
+      .select("doctor waitTimeMinutes")
+      .lean(),
+    // Only the referring doctor's own patients can be looked up.
+    mongoose.isValidObjectId(patientId)
+      ? Patient.findOne({ _id: patientId, doctors: referringDoctorId }).populate("visitStats", "doctor").lean()
+      : null,
+  ]);
+
+  const visitsByDoctor = Map.groupBy(visits, (visit) => String(visit.doctor));
+  // Doctors the patient is on the list of, or has a visit with.
+  const seen = new Set(
+    patient ? [...(patient.doctors ?? []), ...(patient.visitStats ?? []).map((visit) => visit?.doctor)].filter(Boolean).map(String) : [],
+  );
+
+  const now = Date.now();
+  const options = [];
+  const unscored = [];
+  [...bookable, ...simulated].forEach((doctor, i) => {
+    const openingSimulated = i >= bookable.length || openings[i] === "simulate";
+    const nextOpening = openingSimulated ? simulatedOpening(doctor, now) : openings[i];
+    if (!nextOpening) return unscored.push({ ...doctor, nextOpening: null, score: null });
+    options.push({
+      ...doctor,
+      nextOpening,
+      openingSimulated,
+      quality: doctorQuality(doctor.rating, doctor.ratingCount),
+      waitMinutes: expectedWaitMinutes(visitsByDoctor.get(String(doctor._id))),
+      seenBefore: seen.has(String(doctor._id)),
+      daysOut: Math.max(0, (nextOpening.start.getTime() - now) / DAY),
+    });
+  });
+  // searchDoctors already put these nearest first.
+  const notBookable = SIMULATE_OPENINGS ? [] : doctors.filter((d) => !d.calendarId).map((d) => ({ ...d, nextOpening: null, score: null }));
+
+  return {
+    acuity: level.name,
+    withinDays: level.withinDays,
+    doctors: [...scoreOptions(options, { acuity: level.name }), ...unscored, ...notBookable],
+  };
+}
+
 // ---- Status ---------------------------------------------------------------
 
 export function referralStatus(referral) {
@@ -146,7 +295,9 @@ const POPULATE = ["referringDoctor", "doctor", "patient", "appointment"];
 
 // ---- Doctor A: referring ----------------------------------------------------
 
-export async function createReferral({ referringDoctor, doctorId, patient: details, reason, timeline }) {
+export async function createReferral({ referringDoctor, doctorId, patient: details, reason, acuity, timeline }) {
+  // Checked before anything is saved. No acuity keeps whatever timeline came in.
+  const level = acuity ? acuityFor(acuity) : null;
   if (!mongoose.isValidObjectId(doctorId) || !(await Doctor.exists({ _id: doctorId }))) {
     throw new ReferralError("Choose a doctor to refer to.");
   }
@@ -171,7 +322,8 @@ export async function createReferral({ referringDoctor, doctorId, patient: detai
     doctor: doctorId,
     patient: patient._id,
     reason: typeof reason === "string" ? reason.trim() : undefined,
-    timeline: typeof timeline === "string" ? timeline : undefined,
+    acuity: level?.name,
+    timeline: level ? timelineText(level) : typeof timeline === "string" ? timeline : undefined,
     patientToken: randomBytes(18).toString("base64url"),
   });
   return referral.populate(POPULATE);
@@ -220,7 +372,7 @@ export async function pickTime(token, start) {
 
   // Only a time that is actually open can be asked for.
   const wanted = new Date(start);
-  const slot = (await openSlotsFor(referral.doctor)).find((s) => s.start.getTime() === wanted.getTime());
+  const slot = (await slotsForReferral(referral)).find((s) => s.start.getTime() === wanted.getTime());
   if (!slot) throw new ReferralError("That time is no longer open. Please pick another.", 409);
 
   // Creates the Appointment and the PENDING hold on the specialist's calendar.
