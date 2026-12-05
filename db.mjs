@@ -33,7 +33,7 @@ SCHEMA DICTIONARY
 -----------------
 Doctor
     Represents: one doctor who can send or receive referrals.
-    Fields: name, specialty, location, insurance (accepted plans),
+    Fields: name, specialty, location, institution, insurance (accepted plans),
             patients (Patient ids), schedule, network (Doctor ids),
             calendarId, timezone, clinic, portrait, demoLabel
     Why: everything the agent needs to decide whether to refer to this doctor.
@@ -87,6 +87,8 @@ const doctorSchema = new Schema({
   name: { type: String, required: true },
   specialty: { type: String, required: true },
   location: { type: String, required: true },
+  // Hospital system, e.g. "NYU Langone Health". Empty for doctors added by hand.
+  institution: String,
   insurance: [String],
   patients: [pointerTo("Patient")],
   // Free-form text for now, e.g. "Mon-Fri 9am-5pm".

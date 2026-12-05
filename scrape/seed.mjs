@@ -4,8 +4,8 @@ FILE DESCRIPTION
 Loads data/doctors.json into MongoDB using the Doctor model from db.mjs.
 
 Safe to run more than once: a doctor is matched on name + location and updated
-in place, so re-running never creates duplicates. Fields that are not in the
-Doctor schema (npi, institution) are dropped by Mongoose.
+in place, so re-running never creates duplicates. The npi field in the file is
+not saved.
 
 Run: npm run seed   (needs MONGODB_URI in .env)
 */
@@ -18,10 +18,10 @@ const doctors = JSON.parse(await readFile(new URL("../data/doctors.json", import
 
 await connectToDatabase();
 const result = await Doctor.bulkWrite(
-  doctors.map(({ name, specialty, location, insurance }) => ({
+  doctors.map(({ name, specialty, location, institution, insurance }) => ({
     updateOne: {
       filter: { name, location },
-      update: { $set: { specialty, insurance } },
+      update: { $set: { specialty, institution, insurance } },
       upsert: true,
     },
   })),
