@@ -35,8 +35,10 @@ Doctor
     Represents: one doctor who can send or receive referrals.
     Fields: name, specialty, location, institution, insurance (accepted plans),
             patients (Patient ids), schedule, network (Doctor ids),
-            calendarId, timezone
+            calendarId, timezone, rating, ratingCount
     Why: everything the agent needs to decide whether to refer to this doctor.
+         rating and ratingCount come from patients after their visits and
+         feed the quality score in schedule/predict.mjs.
          calendarId links the doctor's Google Calendar, which calendar.mjs
          reads to find open appointment slots.
 
@@ -53,9 +55,13 @@ Patient
 
 VisitStats
     Represents: how one visit went.
-    Fields: time, success, waitTimeMinutes, distanceMiles, scheduledTime
+    Fields: time, success, waitTimeMinutes, distanceMiles, scheduledTime,
+            doctor (Doctor id), bookedAt
     Why: a patient collects many of these, so each is its own record and the
-         patient only holds pointers to them.
+         patient only holds pointers to them. doctor says whose office the
+         visit was at, so wait times can be averaged per doctor. bookedAt is
+         when the appointment was made; scheduledTime minus bookedAt is how
+         far ahead it was booked.
 
 Message
     Represents: one message passed between doctors.
@@ -100,6 +106,11 @@ const doctorSchema = new Schema({
   calendarId: String,
   // IANA time zone name. Office hours in calendar.mjs are read in this zone.
   timezone: { type: String, default: "America/New_York" },
+  // Average of the ratings patients gave after their visits, 1 to 5.
+  // Empty until the first rating arrives.
+  rating: { type: Number, min: 1, max: 5 },
+  // How many ratings that average is made of.
+  ratingCount: { type: Number, min: 0, default: 0 },
 });
 
 // _id: false because this is part of a patient, not a record of its own.
@@ -123,6 +134,10 @@ const visitStatsSchema = new Schema({
   distanceMiles: { type: Number, min: 0 },
   // When the appointment was booked for.
   scheduledTime: Date,
+  // The doctor the visit was with. Older records may not have one.
+  doctor: pointerTo("Doctor"),
+  // When the appointment was made (not when it takes place).
+  bookedAt: Date,
 });
 
 const messageSchema = new Schema(
