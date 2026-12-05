@@ -38,8 +38,11 @@ Doctor
     Represents: one doctor who can send or receive referrals.
     Fields: name, specialty, location, institution, insurance (accepted plans),
             patients (Patient ids), schedule, network (Doctor ids),
-            calendarId, timezone, clinic, portrait, demoLabel
+            calendarId, timezone, rating, ratingCount, ratingSynthetic,
+            clinic, portrait, demoLabel
     Why: everything the agent needs to decide whether to refer to this doctor.
+         rating and ratingCount come from patients after their visits and
+         feed the quality score in schedule/predict.mjs.
          calendarId links the doctor's Google Calendar, which calendar.mjs
          reads to find open appointment slots.
 
@@ -51,14 +54,18 @@ ContactInfo (nested inside Patient)
 Patient
     Represents: one patient being referred.
     Fields: name, insurance, location, contactInfo, doctors (Doctor ids),
-            visitStats (VisitStats ids)
+            visitStats (VisitStats ids), synthetic
     Why: everything the agent needs to match a patient with a doctor.
 
 VisitStats
     Represents: how one visit went.
-    Fields: time, success, waitTimeMinutes, distanceMiles, scheduledTime
+    Fields: time, success, waitTimeMinutes, distanceMiles, scheduledTime,
+            doctor (Doctor id), bookedAt, synthetic
     Why: a patient collects many of these, so each is its own record and the
-         patient only holds pointers to them.
+         patient only holds pointers to them. doctor says whose office the
+         visit was at, so wait times can be averaged per doctor. bookedAt is
+         when the appointment was made; scheduledTime minus bookedAt is how
+         far ahead it was booked.
 
 Message
     Represents: one message passed between doctors.
@@ -112,6 +119,14 @@ const doctorSchema = new Schema({
   calendarId: String,
   // IANA time zone name. Office hours in calendar.mjs are read in this zone.
   timezone: { type: String, default: "America/New_York" },
+  // Average of the ratings patients gave after their visits, 1 to 5.
+  // Empty until the first rating arrives.
+  rating: { type: Number, min: 1, max: 5 },
+  // How many ratings that average is made of.
+  ratingCount: { type: Number, min: 0, default: 0 },
+  // True when rating and ratingCount were made up by scrape/seedSynthetic.mjs
+  // for the demo. Set it to false when the first real rating is saved.
+  ratingSynthetic: Boolean,
   // Practice name, e.g. "Chelsea Primary Care". Shown in the front end.
   clinic: String,
   // Picture shown in the front end, as a path it serves, e.g.
@@ -132,6 +147,8 @@ const patientSchema = new Schema({
   contactInfo: contactInfoSchema,
   doctors: [pointerTo("Doctor")],
   visitStats: [pointerTo("VisitStats")],
+  // True for made-up demo patients created by scrape/seedSynthetic.mjs.
+  synthetic: Boolean,
 });
 
 const visitStatsSchema = new Schema({
@@ -143,6 +160,12 @@ const visitStatsSchema = new Schema({
   distanceMiles: { type: Number, min: 0 },
   // When the appointment was booked for.
   scheduledTime: Date,
+  // The doctor the visit was with. Older records may not have one.
+  doctor: pointerTo("Doctor"),
+  // When the appointment was made (not when it takes place).
+  bookedAt: Date,
+  // True for made-up demo visits created by scrape/seedSynthetic.mjs.
+  synthetic: Boolean,
 });
 
 const messageSchema = new Schema(

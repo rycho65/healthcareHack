@@ -9,6 +9,15 @@
       </select>
     </label>
   </p>
+  <p>
+    <label>Doctor
+      <select name="doctorId" required>
+        <option value="">-- pick one --</option>
+        {{#each doctors}}<option value="{{_id}}">{{name}} ({{specialty}})</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <p><label>Booked on <input name="bookedAt" type="datetime-local"></label></p>
   <p><label>Scheduled time <input name="scheduledTime" type="datetime-local"></label></p>
   <p><label>Visit time <input name="time" type="datetime-local"></label></p>
   <p>
@@ -31,6 +40,8 @@
   <ul>
     {{#each visitStats}}
       <li>
+        Doctor: {{#if doctor}}{{doctor.name}}{{else}}not recorded{{/if}}.
+        Booked: {{bookedAt}}.
         Scheduled: {{scheduledTime}}.
         Visited: {{time}}.
         Success: {{success}}.

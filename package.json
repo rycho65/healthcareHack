@@ -16,6 +16,8 @@
     "build:data": "node scrape/build.mjs",
     "seed": "node --env-file=.env scrape/seed.mjs",
     "seed:demo": "node --env-file=.env scrape/seedDemo.mjs",
-    "start": "node --env-file=.env server.mjs"
+    "seed:synthetic": "node --env-file=.env scrape/seedSynthetic.mjs",
+    "start": "node --env-file=.env server.mjs",
+    "test": "node --test \"schedule/*.test.mjs\""
   }
 }
