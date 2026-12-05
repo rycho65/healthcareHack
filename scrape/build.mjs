@@ -13,11 +13,14 @@ Builds the real doctor dataset.
                            npi and institution for traceability (the Doctor
                            schema does not store those two; seed.mjs drops them)
      data/insurances.json  the canonical insurance names used across all doctors
+     data/locations.json   coordinates of every doctor location, used by
+                           findDoctors.mjs to rank doctors by distance
 
 Run: npm run build:data
 */
 
 import { readFile, writeFile } from "node:fs/promises";
+import { geocode } from "../geo.mjs";
 import { INSTITUTIONS, SPECIALTIES } from "./institutions.mjs";
 
 const DATA = new URL("../data/", import.meta.url);
@@ -105,6 +108,23 @@ async function main() {
   const insurances = [...new Set(doctors.flatMap((doctor) => doctor.insurance))].sort();
   await writeFile(new URL("doctors.json", DATA), JSON.stringify(doctors, null, 2) + "\n");
   await writeFile(new URL("insurances.json", DATA), JSON.stringify(insurances, null, 2) + "\n");
+
+  // Look up the coordinates of each distinct address. Coordinates found by an
+  // earlier run are reused, and the geocoder sometimes times out, so addresses
+  // still missing are tried again, a few at a time, for up to three rounds.
+  const locations = [...new Set(doctors.map((doctor) => doctor.location))];
+  const saved = JSON.parse(await readFile(new URL("locations.json", DATA), "utf8").catch(() => "{}"));
+  const coordinatesByLocation = Object.fromEntries(locations.filter((location) => saved[location]).map((location) => [location, saved[location]]));
+  for (let round = 0; round < 3; round += 1) {
+    const missing = locations.filter((location) => !coordinatesByLocation[location]);
+    for (let start = 0; start < missing.length; start += 5) {
+      const batch = missing.slice(start, start + 5);
+      const found = await Promise.all(batch.map((location) => geocode(location).catch(() => null)));
+      batch.forEach((location, index) => found[index] && (coordinatesByLocation[location] = found[index]));
+    }
+  }
+  await writeFile(new URL("locations.json", DATA), JSON.stringify(coordinatesByLocation, null, 2) + "\n");
+  console.log(`Geocoded ${Object.keys(coordinatesByLocation).length} of ${locations.length} locations`);
   console.log(`Wrote ${doctors.length} doctors and ${insurances.length} insurance names to data/`);
 }
 
