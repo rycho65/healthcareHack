@@ -85,7 +85,8 @@ Appointment
 Referral
     Represents: one doctor referring a patient to another doctor.
     Fields: referringDoctor, doctor (the specialist), patient, reason,
-            timeline, patientToken, appointment, feedbackTextedAt
+            timeline, patientToken, options, declined, appointment,
+            feedbackTextedAt
     Why: a referral exists before any time is picked. The patient opens a
          link carrying patientToken and picks a time, which creates the
          Appointment. The referral's status (sent / picked / approved) is
@@ -156,6 +157,8 @@ const doctorSchema = new Schema({
   // Picture shown in the front end, as a path it serves, e.g.
   // "/portraits/feefee_sq.svg".
   portrait: String,
+  // True for doctors who set themselves up in the app (the referring doctor).
+  appUser: Boolean,
   // Set only on the demo doctors ("Doctor A", "Doctor B") that a front-end
   // session can sign in as. See scrape/seedDemo.mjs.
   demoLabel: String,
@@ -236,7 +239,12 @@ const referralSchema = new Schema(
     // A random secret in the patient's link. Whoever holds the link can see
     // this referral and pick a time, so it is long and unguessable.
     patientToken: { type: String, required: true, unique: true },
-    // Set when the patient picks a time; cleared if the time is given up.
+    // The recommended (doctor, time) choices texted to the patient. Picking one
+    // sets `doctor` to its doctor.
+    options: [new Schema({ doctor: { ...pointerTo("Doctor"), required: true }, start: { type: Date, required: true } }, { _id: false })],
+    // Times a specialist turned down. They are never offered to this patient again.
+    declined: [new Schema({ doctor: { ...pointerTo("Doctor"), required: true }, start: { type: Date, required: true } }, { _id: false })],
+    // Set when the patient picks a time; cleared if it is declined or given up.
     appointment: pointerTo("Appointment"),
     // When the follow-up text with the feedback form went out.
     feedbackTextedAt: Date,

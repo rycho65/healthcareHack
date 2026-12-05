@@ -56,7 +56,7 @@ export async function requestAppointmentFor({ patientId, doctorId, slot }) {
   const [patient, doctor] = await Promise.all([Patient.findById(patientId), Doctor.findById(doctorId)]);
   if (!patient) throw new Error("Patient not found.");
   if (!doctor) throw new Error("Doctor not found.");
-  if (!doctor.calendarId) throw new Error(`Doctor ${doctor.name} has no calendarId.`);
+  // Every doctor is booked on the shared calendar (calendar.mjs).
 
   // The record is only saved once the calendar hold exists, so a failure
   // leaves nothing behind.

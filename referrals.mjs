@@ -1,89 +1,73 @@
 /*
 FILE DESCRIPTION
 ----------------
-The referral flow behind the front-end demo:
+The referral flow:
 
-    Doctor A refers a patient to Doctor B       createReferral()
-      -> the patient opens their link            referralForPatient()
-      -> and picks one of Doctor B's open times  pickTime()  (PENDING hold on B's calendar)
-      -> about 30 seconds later, a text with the feedback form   sendFeedbackText()
-    Doctor B sees the patient in Incoming        incomingFor()
-      -> approves the time                       approve()          (event confirmed)
-      -> or asks the patient for another one     offerAnotherTime() (hold removed)
+    the referring doctor sends a referral      createReferral()
+      with up to three recommended options     textPatientLink()
+    the patient opens their link               referralForPatient()
+      and picks one; it is held as pending     pickTime()
+        (about 30 seconds later: a text with the feedback form, sendFeedbackText())
+      or gives it back to pick again           givebackTime()
+    the specialist sees it in Incoming         incomingFor()
+      and accepts or declines                  specialist.mjs
+    after the visit, the patient rates it      sendFeedback()
 
-A referral's status is worked out from its appointment, never stored, so it
-cannot drift from the calendar (for example when Doctor B answers through the
-links in the calendar event instead of the app):
+A referral's status is worked out from its appointment, never stored:
 
-    sent      no appointment, or the last one was declined or cancelled
-    picked    the patient asked for a time; waiting on the specialist
-    approved  the specialist confirmed the time
+    sent      no appointment (also after a decline or a give-back)
+    picked    waiting for the specialist
+    approved  accepted
 
 FUNCTION DICTIONARY
 -------------------
 searchDoctors({ from, specialty, insurance, maxMiles, exclude })
-    Purpose: doctors of a specialty (and taking `insurance`, if given),
-             nearest to `from` (an address) first; doctors whose calendar is
-             linked come before the rest.
-    Returns: a Promise of Doctor objects plus distanceMiles (null if unknown)
+    Doctors of a specialty (all if none) taking `insurance` (any if none),
+    nearest to `from` (an address) first, plus distanceMiles. App users are
+    never listed (the demo doctors are, so Dr RyanAlex can be recommended).
     Throws ReferralError if `from` cannot be found on the map.
 
 openSlotsFor(doctor, options)
-    Purpose: the doctor's open appointment times, or [] without a calendar.
+    The doctor's open appointment times.
 
-createReferral({ referringDoctor, doctorId, patient, reason, timeline })
-    Purpose: save a referral. patient is { name, phone, insurance, location };
-             the same name and phone means the same patient, whose details are
-             updated. The patient is added to the referring doctor's list.
-    Returns: a Promise of the saved Referral (populated)
+createReferral({ referringDoctor, doctorId, patient, reason, timeline, options })
+    Saves a referral. patient is { name, phone, insurance, location }; the same
+    name and phone means the same patient. options (optional) is up to three
+    { doctorId, start } to offer; every one must still be open. Without
+    options, doctorId says who the patient picks a time with.
 
 textPatientLink(referral)
-    Purpose: text the patient their link (Sendblue). For the demo it only texts
-             the team's test phone, SENDBLUE_TO_NUMBER; other numbers are skipped.
-             The link starts with PATIENT_APP_URL, the front end's address as the
-             patient's phone can reach it.
-    Returns: a Promise of { sent: true, to } or { sent: false, reason }. Never
-             throws: a failed text does not undo the referral.
+    Texts the patient their options and link (Sendblue), only to the team's
+    test phone, SENDBLUE_TO_NUMBER. Returns { sent, to } or { sent: false,
+    reason }. Never throws.
+
+openOptions(referral)
+    The referral's recommended options that are still open.
+
+referralForPatient(token), pickTime(token, start, doctorId), givebackTime(token)
+    The patient's side. pickTime holds the time until the specialist answers.
+
+wasDeclined(referral, doctorId, start)
 
 sendFeedbackText(referralId)
-    Purpose: text the patient a link to the feedback form for their visit.
-             pickTime() calls it FEEDBACK_TEXT_DELAY_MS after the patient picks
-             (30 seconds for the demo; set the variable to change it). Sent at
-             most once per referral, and only if a time is still picked or
-             approved by then. Same demo-phone rule as textPatientLink().
-             The timer lives in the server: restarting the server drops it.
-    Returns: a Promise of { sent, to } or { sent: false, reason }. Never throws.
+    Texts the patient a link to the feedback form for their visit. pickTime()
+    calls it FEEDBACK_TEXT_DELAY_MS after the patient picks (30 seconds for
+    the demo). Sent at most once per referral, and only if a time is still
+    picked or approved by then; same demo-phone rule as textPatientLink().
+    The timer lives in the server: restarting the server drops it.
+    Returns { sent, to } or { sent: false, reason }. Never throws.
 
 feedbackForPatient(token) / sendFeedback(token, { rating, comments })
-    Purpose: the feedback already given for the patient's visit (or null), and
-             saving it. Saving needs the specialist to have approved the time
-             (see feedback.mjs, which keeps one answer per visit and updates
-             the doctor's rating). Throws ReferralError otherwise.
-
-referralForPatient(token)
-    Purpose: the referral a patient's link points to, or null.
-
-pickTime(token, start)
-    Purpose: the patient asks for the open slot starting at `start`.
-    Side effects: creates an Appointment and a PENDING calendar hold.
-    Throws ReferralError if the slot is not open or a time is already picked.
-
-givebackTime(token)
-    Purpose: the patient gives up the time they asked for, to pick another.
-    Side effects: removes the hold; the appointment becomes "cancelled".
+    The feedback already given for the patient's visit (or null), and saving
+    it. Saving needs the specialist to have accepted the time (see
+    feedback.mjs, which keeps one answer per visit and updates the doctor's
+    rating). Throws ReferralError otherwise.
 
 incomingFor(doctor)
-    Purpose: referrals to this doctor where the patient has picked a time.
+    Referrals to this doctor where the patient has picked a time, for the
+    Incoming patients page.
 
-approve(referralId, doctor) / offerAnotherTime(referralId, doctor)
-    Purpose: the specialist's answer. Throws ReferralError if the referral is
-             not theirs or is not waiting on them.
-
-referralStatus(referral)
-    Purpose: "sent", "picked" or "approved" (see above).
-
-ReferralError
-    An Error with an HTTP status, for problems the person can fix.
+referralStatus(referral), ReferralError
 */
 
 import { randomBytes } from "node:crypto";
@@ -92,8 +76,8 @@ import { Appointment, Doctor, Feedback, Patient, Referral } from "./db.mjs";
 import { FeedbackError, recordFeedback } from "./feedback.mjs";
 import { rankByDistance } from "./findDoctors.mjs";
 import { geocode, milesBetween } from "./geo.mjs";
-import { cancelAppointment, getOpenSlots } from "./calendar.mjs";
-import { requestAppointmentFor, respondToAppointment } from "./appointments.mjs";
+import { cancelAppointment, formatSlot, getOpenSlots } from "./calendar.mjs";
+import { requestAppointmentFor } from "./appointments.mjs";
 import { phoneForTexting, sendImessage } from "./send-imessage.mjs";
 
 export class ReferralError extends Error {
@@ -122,7 +106,9 @@ async function coordinatesFor(address) {
 }
 
 export async function searchDoctors({ from, specialty, insurance, maxMiles = null, exclude = [] }) {
-  const filter = { specialty, _id: { $nin: exclude } };
+  const filter = { _id: { $nin: exclude }, appUser: { $ne: true } };
+  // No specialty means all of them.
+  if (specialty) filter.specialty = specialty;
   // Matches when the doctor's insurance list contains this name.
   if (insurance) filter.insurance = insurance;
   const doctors = await Doctor.find(filter).lean();
@@ -140,14 +126,11 @@ export async function searchDoctors({ from, specialty, insurance, maxMiles = nul
     }),
   );
 
-  return ranked
-    .filter((d) => maxMiles == null || (d.distanceMiles != null && d.distanceMiles <= maxMiles))
-    // Bookable doctors (calendar linked) first, then nearest first.
-    .sort((a, b) => Number(!!b.calendarId) - Number(!!a.calendarId) || (a.distanceMiles ?? Infinity) - (b.distanceMiles ?? Infinity));
+  return ranked.filter((d) => maxMiles == null || (d.distanceMiles != null && d.distanceMiles <= maxMiles));
 }
 
 export async function openSlotsFor(doctor, options = {}) {
-  return doctor.calendarId ? getOpenSlots(doctor, { ...SLOT_OPTIONS, ...options }) : [];
+  return getOpenSlots(doctor, { ...SLOT_OPTIONS, ...options });
 }
 
 // ---- Status ---------------------------------------------------------------
@@ -159,11 +142,40 @@ export function referralStatus(referral) {
   return "sent";
 }
 
-const POPULATE = ["referringDoctor", "doctor", "patient", "appointment"];
+const POPULATE = ["referringDoctor", "doctor", "patient", "appointment", "options.doctor", "declined.doctor"];
+
+export function wasDeclined(referral, doctorId, start) {
+  const at = new Date(start).getTime();
+  return (referral.declined ?? []).some((d) => String(d.doctor?._id ?? d.doctor) === String(doctorId) && d.start.getTime() === at);
+}
+
+// How far ahead a recommended time may be.
+const OPTION_WINDOW = { days: 30, limit: Infinity };
+
+// Whether the doctor is still free at `start`.
+async function openSlotAt(doctor, start) {
+  const wanted = new Date(start).getTime();
+  return (await openSlotsFor(doctor, OPTION_WINDOW)).find((s) => s.start.getTime() === wanted);
+}
+
+async function checkOptions(requested, referringDoctor) {
+  if (!Array.isArray(requested) || requested.length > 3) throw new ReferralError("Offer at most three times.");
+  const checked = [];
+  for (const { doctorId, start } of requested) {
+    const doctor = mongoose.isValidObjectId(doctorId) ? await Doctor.findById(doctorId).lean() : null;
+    if (!doctor || String(doctorId) === String(referringDoctor._id)) throw new ReferralError("Choose a doctor to refer to.");
+    const slot = await openSlotAt(doctor, start);
+    if (!slot) throw new ReferralError(`${doctor.name} is no longer free at that time.`, 409);
+    checked.push({ doctor: doctor._id, start: slot.start });
+  }
+  return checked;
+}
 
 // ---- Doctor A: referring ----------------------------------------------------
 
-export async function createReferral({ referringDoctor, doctorId, patient: details, reason, timeline }) {
+export async function createReferral({ referringDoctor, doctorId: requestedDoctor, patient: details, reason, timeline, options = [] }) {
+  const offered = await checkOptions(options, referringDoctor);
+  const doctorId = offered[0]?.doctor ?? requestedDoctor;
   if (!mongoose.isValidObjectId(doctorId) || !(await Doctor.exists({ _id: doctorId }))) {
     throw new ReferralError("Choose a doctor to refer to.");
   }
@@ -190,6 +202,7 @@ export async function createReferral({ referringDoctor, doctorId, patient: detai
     reason: typeof reason === "string" ? reason.trim() : undefined,
     timeline: typeof timeline === "string" ? timeline : undefined,
     patientToken: randomBytes(18).toString("base64url"),
+    options: offered,
   });
   return referral.populate(POPULATE);
 }
@@ -201,8 +214,29 @@ export function patientLink(referral) {
   return `${base}/patient?r=${encodeURIComponent(referral.patientToken)}`;
 }
 
-export function feedbackLink(referral) {
-  return patientLink(referral).replace("/patient?", "/patient/feedback?");
+export function referralMessage(referral, link = patientLink(referral), declined = null) {
+  const first = referral.patient.name.split(" ")[0];
+  // After a decline, the text first says which time fell through.
+  const sorry = declined ? `${formatSlot({ start: declined.start }, declined.doctor.timezone)} with ${declined.doctor.name} didn't work out. ` : "";
+  if (!referral.options?.length) {
+    if (declined) return `Hi ${first}, ${sorry}Pick another time here: ${link}`;
+    const from = referral.referringDoctor.name;
+    return `Hi ${first}, ${from} is referring you to ${referral.doctor.name} (${referral.doctor.specialty}). Pick an appointment time here: ${link}`;
+  }
+  // The recommended times do not name the referring doctor. When they are all
+  // with one specialist, that specialist is named once.
+  const { options } = referral;
+  const oneDoctor = new Set(options.map(({ doctor }) => String(doctor._id ?? doctor.id))).size === 1;
+  const who = ({ doctor }) => `${doctor.name} (${doctor.specialty}), ${doctor.location}`;
+  const count = ["one time", "two times", "three times"][options.length - 1];
+  const here = `${options.length === 1 ? "is" : "are"} ${count}`;
+  const intro = declined ? `Hi ${first}, ${sorry}Here ${here}` : `Hi ${first}, here ${here}`;
+  const lines = options.map((o, i) => `${i + 1}) ${formatSlot({ start: o.start }, o.doctor.timezone)}${oneDoctor ? "" : ": " + who(o)}`);
+  return [oneDoctor ? `${intro} with ${who(options[0])}:` : `${intro} to see a specialist:`, ...lines, `Tap to book one: ${link}`].join("\n");
+}
+
+export async function textPatientLink(referral, message = referralMessage(referral)) {
+  return textPatient(referral.patient, message);
 }
 
 // Texts `message` to the patient, but only if their number is the demo phone.
@@ -222,15 +256,68 @@ async function textPatient(patient, message) {
   }
 }
 
-const firstName = (patient) => patient.name.split(" ")[0];
+// ---- The patient ------------------------------------------------------------
 
-export async function textPatientLink(referral) {
-  return textPatient(
-    referral.patient,
-    `Hi ${firstName(referral.patient)}, ${referral.referringDoctor.name} is referring you to ${referral.doctor.name} ` +
-      `(${referral.doctor.specialty}). Pick an appointment time here: ${patientLink(referral)}`,
-  );
+export async function referralForPatient(token) {
+  if (typeof token !== "string" || token.length < 10) return null;
+  return Referral.findOne({ patientToken: token }).populate(POPULATE);
 }
+
+export async function openOptions(referral) {
+  const checked = await Promise.all(
+    (referral.options ?? []).map(async ({ doctor, start }) => {
+      const slot = doctor && !wasDeclined(referral, doctor._id, start) && (await openSlotAt(doctor, start));
+      return slot ? { doctor, slot } : null;
+    }),
+  );
+  return checked.filter(Boolean);
+}
+
+export async function pickTime(token, start, doctorId) {
+  const referral = await referralForPatient(token);
+  if (!referral) throw new ReferralError("This link is not valid.", 404);
+  if (referralStatus(referral) !== "sent") throw new ReferralError("You already picked a time.", 409);
+
+  // The patient may only book with the referred doctor or a recommended option.
+  let doctor = referral.doctor;
+  if (doctorId && String(doctorId) !== String(doctor._id)) {
+    const option = referral.options.find(
+      (o) => String(o.doctor?._id) === String(doctorId) && o.start.getTime() === new Date(start).getTime(),
+    );
+    if (!option) throw new ReferralError("That time was not offered to you.", 400);
+    doctor = option.doctor;
+  }
+  const slot = !wasDeclined(referral, doctor._id, start) && (await openSlotAt(doctor, start));
+  if (!slot) throw new ReferralError("That time is no longer open. Please pick another.", 409);
+
+  // The appointment stays "requested" until the specialist answers.
+  const appointment = await requestAppointmentFor({ patientId: referral.patient._id, doctorId: doctor._id, slot });
+  referral.doctor = doctor._id;
+  referral.appointment = appointment._id;
+  await referral.save();
+  scheduleFeedbackText(referral._id);
+  return Referral.findById(referral._id).populate(POPULATE);
+}
+
+export async function givebackTime(token) {
+  const referral = await referralForPatient(token);
+  if (!referral) throw new ReferralError("This link is not valid.", 404);
+  if (referralStatus(referral) === "sent") throw new ReferralError("There is no booked time to give back.", 409);
+
+  await cancelAppointment(referral.doctor, referral.appointment.googleEventId);
+  await Appointment.updateOne({ _id: referral.appointment._id }, { status: "cancelled" });
+  referral.appointment = undefined;
+  await referral.save();
+  return referral.populate(POPULATE);
+}
+
+// ---- Following up: the feedback form ---------------------------------------
+
+export function feedbackLink(referral) {
+  return patientLink(referral).replace("/patient?", "/patient/feedback?");
+}
+
+const firstName = (patient) => patient.name.split(" ")[0];
 
 // How long after the patient picks a time the feedback text goes out.
 const FEEDBACK_TEXT_DELAY_MS = Number(process.env.FEEDBACK_TEXT_DELAY_MS) || 30_000;
@@ -266,33 +353,6 @@ function scheduleFeedbackText(referralId) {
   setTimeout(() => sendFeedbackText(referralId), FEEDBACK_TEXT_DELAY_MS);
 }
 
-// ---- The patient ------------------------------------------------------------
-
-export async function referralForPatient(token) {
-  if (typeof token !== "string" || token.length < 10) return null;
-  return Referral.findOne({ patientToken: token }).populate(POPULATE);
-}
-
-export async function pickTime(token, start) {
-  const referral = await referralForPatient(token);
-  if (!referral) throw new ReferralError("This link is not valid.", 404);
-  if (referralStatus(referral) !== "sent") {
-    throw new ReferralError("You already asked for a time.", 409);
-  }
-
-  // Only a time that is actually open can be asked for.
-  const wanted = new Date(start);
-  const slot = (await openSlotsFor(referral.doctor)).find((s) => s.start.getTime() === wanted.getTime());
-  if (!slot) throw new ReferralError("That time is no longer open. Please pick another.", 409);
-
-  // Creates the Appointment and the PENDING hold on the specialist's calendar.
-  const appointment = await requestAppointmentFor({ patientId: referral.patient._id, doctorId: referral.doctor._id, slot });
-  referral.appointment = appointment._id;
-  await referral.save();
-  scheduleFeedbackText(referral._id);
-  return referral.populate(POPULATE);
-}
-
 export async function feedbackForPatient(token) {
   const referral = await referralForPatient(token);
   if (!referral?.appointment) return null;
@@ -314,19 +374,8 @@ export async function sendFeedback(token, { rating, comments } = {}) {
   }
 }
 
-export async function givebackTime(token) {
-  const referral = await referralForPatient(token);
-  if (!referral) throw new ReferralError("This link is not valid.", 404);
-  if (referralStatus(referral) !== "picked") throw new ReferralError("There is no time waiting to be approved.", 409);
 
-  await cancelAppointment(referral.doctor, referral.appointment.googleEventId);
-  await Appointment.updateOne({ _id: referral.appointment._id }, { status: "cancelled" });
-  referral.appointment = undefined;
-  await referral.save();
-  return referral.populate(POPULATE);
-}
-
-// ---- Doctor B: the specialist ----------------------------------------------
+// ---- The specialist: Incoming patients --------------------------------------
 
 export async function incomingFor(doctor) {
   const referrals = await Referral.find({ doctor: doctor._id, appointment: { $exists: true } })
@@ -334,32 +383,4 @@ export async function incomingFor(doctor) {
     .populate(POPULATE);
   // A patient shows up only once they have picked a time.
   return referrals.filter((r) => referralStatus(r) !== "sent");
-}
-
-async function referralWaitingOn(referralId, doctor) {
-  const referral = mongoose.isValidObjectId(referralId)
-    ? await Referral.findOne({ _id: referralId, doctor: doctor._id }).populate(POPULATE)
-    : null;
-  if (!referral) throw new ReferralError("Referral not found.", 404);
-  if (referralStatus(referral) !== "picked") throw new ReferralError("This referral is not waiting on you.", 409);
-  return referral;
-}
-
-export async function approve(referralId, doctor) {
-  const referral = await referralWaitingOn(referralId, doctor);
-  const { appointment } = referral;
-  await respondToAppointment(appointment._id, appointment.responseToken, "confirm");
-  // Load again: the appointment loaded above still says "requested".
-  return Referral.findById(referral._id).populate(POPULATE);
-}
-
-export async function offerAnotherTime(referralId, doctor) {
-  const referral = await referralWaitingOn(referralId, doctor);
-  const { appointment } = referral;
-  // Declining removes the hold from the calendar; the referral goes back to
-  // "sent", so the patient's link offers open times again.
-  await respondToAppointment(appointment._id, appointment.responseToken, "decline");
-  referral.appointment = undefined;
-  await referral.save();
-  return referral.populate(POPULATE);
 }

@@ -3,10 +3,11 @@ import Logo from './Logo.jsx';
 import Avatar from './Avatar.jsx';
 import { useSession } from '../state/session.jsx';
 
-// The three pages of the app. The home page links to the other two as well.
+// The pages of the app. The home page links to referring and Incoming as well.
 const PAGES = [
   { to: '/', label: 'Home', end: true },
-  { to: '/refer', label: 'Refer a patient' },
+  { to: '/refer', label: 'Refer a patient', end: true },
+  { to: '/refer/browse', label: 'Browse doctors' },
   { to: '/incoming', label: 'Incoming patients' },
 ];
 

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Phone } from '../../components/Page.jsx';
 import { Glyph } from '../../components/Logo.jsx';
-import Avatar from '../../components/Avatar.jsx';
+import { Initials } from '../../components/Avatar.jsx';
 import { apiGet, apiPost } from '../../lib/api.js';
-import { groupByDay, planCoverage, slotLabel } from '../../lib/format.js';
+import { groupByDay, nameParts, planCoverage, slotLabel } from '../../lib/format.js';
 
 function Row({ label, children, first = false, last = false }) {
   return (
@@ -17,27 +17,27 @@ function Row({ label, children, first = false, last = false }) {
 
 // On the patient's phone: the link from the text opens this, as
 // /patient?r=<token>. The token is the patient's key to their referral; no
-// sign-in is needed. The patient picks a time; the specialist then approves it.
-// While waiting, the page checks back every few seconds for the answer.
+// sign-in is needed. The patient taps a recommended option (or another time)
+// and the specialist then accepts or declines it.
 export default function PickTime() {
   const [params] = useSearchParams();
   const token = params.get('r');
   const [referral, setReferral] = useState(null);
   const [error, setError] = useState(token ? '' : 'Open this page from the link in your text message.');
-  const [sel, setSel] = useState(null); // the chosen slot's start time
+  const [sel, setSel] = useState(null); // the chosen { start, doctor }
+  const [others, setOthers] = useState(false); // showing more than the recommendations
   const [busy, setBusy] = useState(false);
 
   const path = '/patient-link/' + encodeURIComponent(token ?? '');
   const load = useCallback(() => apiGet(path).then(setReferral, (e) => setError(e.message)), [path]);
 
-  useEffect(() => { if (token) load(); }, [token, load]);
-
-  // While the specialist decides, check back so the page updates by itself.
+  // Look again every few seconds, so the specialist's answer shows up.
   useEffect(() => {
-    if (referral?.status !== 'picked') return;
-    const timer = setInterval(load, 5000);
+    if (!token) return;
+    load();
+    const timer = setInterval(load, 4000);
     return () => clearInterval(timer);
-  }, [referral?.status, load]);
+  }, [token, load]);
 
   const act = async (action, body) => {
     setBusy(true);
@@ -67,6 +67,9 @@ export default function PickTime() {
   const cover = planCoverage(doctor.insurance, patient.insurance);
   const slotText = referral.slot ? slotLabel(referral.slot.start, zone) : '';
   const days = groupByDay(referral.openSlots, zone);
+  const recommended = referral.options ?? [];
+  // Before a choice is made, several doctors may be on offer.
+  const several = status === 'sent' && new Set(recommended.map((o) => o.doctor.id)).size > 1;
 
   return (
     <Phone>
@@ -77,91 +80,116 @@ export default function PickTime() {
 
       <div className="mt-[18px] flex flex-col items-center text-center">
         <div className="flex items-center">
-          <Avatar src={referringDoctor.portrait} size={44} className="shadow-[0_0_0_2px_#fff]" />
+          <Initials text={nameParts(referringDoctor.name.replace(/^Dr\.?\s+/i, '')).initials} size={44} />
           <div className="h-0.5 w-14 bg-brand" />
-          <Avatar src={doctor.portrait} size={72} className="shadow-[0_0_0_2px_#fff]" />
+          <Initials text={several ? '3' : nameParts(doctor.name.split(',')[0]).initials} size={56} />
         </div>
-        <div className="label mt-3">{referringDoctor.name} {status === 'approved' ? 'referred you to' : 'is referring you to'}</div>
-        <h1 className="wide text-h2 leading-[1.15] font-demi">{doctor.name}</h1>
-        <div className="label">{doctor.specialty}{doctor.clinic ? ' at ' + doctor.clinic : ''}</div>
+        <div className="label mt-3">{referringDoctor.name} {status === 'sent' ? 'is referring you to' : 'referred you to'}</div>
+        <h1 className="wide text-h2 leading-[1.15] font-demi">{several ? 'a specialist' : doctor.name}</h1>
+        {!several && <div className="label">{doctor.specialty}{doctor.clinic ? ' at ' + doctor.clinic : ''}</div>}
       </div>
 
-      <dl className="mt-3.5 rounded-[14px] bg-white px-4 shadow-card">
-        <Row label="Where" first>{doctor.location}</Row>
-        <Row label="Your plan">{cover.status === 'in' ? 'Covered by ' + patient.insurance : cover.status === 'out' ? 'Check with your plan' : 'No plan on file'}</Row>
-      </dl>
+      {!several && (
+        <dl className="mt-3.5 rounded-[14px] bg-white px-4 shadow-card">
+          <Row label="Where" first>{doctor.location}</Row>
+          <Row label="Your plan">{cover.status === 'in' ? 'Covered by ' + patient.insurance : cover.status === 'out' ? 'Check with your plan' : 'No plan on file'}</Row>
+        </dl>
+      )}
 
       {error && <p className="mt-3 text-center text-small font-semibold text-accent-ink">{error}</p>}
 
       {status === 'sent' && (
         <div className="mt-[18px] flex min-h-0 flex-1 flex-col">
+          {referral.declined && (
+            <p className="mb-2 text-center text-small font-semibold text-accent-ink">
+              {referral.declined.doctorName} couldn't do {slotLabel(referral.declined.start, zone)}. Here are new choices.
+            </p>
+          )}
           <h2 className="mb-1 text-center text-lead font-semibold">Pick a time that works for you</h2>
-          {days.length === 0 && <p className="py-6 text-center text-muted">No open times right now. Please check back soon.</p>}
-          <div className="min-h-0 overflow-y-auto">
-            {days.map((d) => (
-              <div key={d.key} className="flex items-center gap-3 border-t border-[#dcdfe4] py-2">
-                <div className="w-[62px] flex-none">
-                  <div className="font-semibold">{d.dow}</div>
-                  <div className="label">{d.date}</div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {d.slots.map((s) => {
-                    const on = sel === s.start;
-                    return (
-                      <button
-                        key={s.start}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => setSel(s.start)}
-                        className={'h-11 rounded-[10px] px-3 text-small font-semibold ' + (on ? 'bg-brand text-white' : 'bg-white shadow-outline')}
-                      >
-                        {s.time}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+          <div className="min-h-0 overflow-y-auto px-0.5 pb-2">
+            {recommended.map((o, i) => {
+              const on = sel?.start === o.start && sel.doctor.id === o.doctor.id;
+              return (
+                <button
+                  key={o.doctor.id + o.start}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setSel(o)}
+                  className={'mt-2 block w-full rounded-[12px] px-3.5 py-3 text-left ' + (on ? 'bg-brand text-white' : 'bg-white shadow-outline')}
+                >
+                  <span className="block text-small font-semibold">Option {i + 1}</span>
+                  <span className="block font-semibold">{slotLabel(o.start, o.doctor.timezone)}</span>
+                  <span className="block text-small">{o.doctor.name}, {o.doctor.specialty}</span>
+                  <span className="block text-small">{o.doctor.location}</span>
+                </button>
+              );
+            })}
+            {recommended.length > 0 && !others && (
+              <button type="button" className="link mt-3 w-full text-center" onClick={() => setOthers(true)}>
+                Other times with {doctor.name}
+              </button>
+            )}
+            {(others || recommended.length === 0) && (
+              <>
+                {recommended.length > 0 && <div className="label mt-4">Other times with {doctor.name}</div>}
+                {days.length === 0 && <p className="py-6 text-center text-muted">No open times right now. Please check back soon.</p>}
+                {days.map((d) => (
+                  <div key={d.key} className="mt-2 flex items-center gap-3 border-t border-[#dcdfe4] pt-2">
+                    <div className="w-[62px] flex-none">
+                      <div className="font-semibold">{d.dow}</div>
+                      <div className="label">{d.date}</div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {d.slots.map((s) => {
+                        const on = sel?.start === s.start && sel.doctor.id === doctor.id;
+                        return (
+                          <button
+                            key={s.start}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => setSel({ start: s.start, doctor })}
+                            className={'h-11 rounded-[10px] px-3 text-small font-semibold ' + (on ? 'bg-brand text-white' : 'bg-white shadow-outline')}
+                          >
+                            {s.time}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
           <button
             type="button"
             disabled={!sel || busy}
-            onClick={() => act('pick', { start: sel })}
+            onClick={() => act('pick', { start: sel.start, doctorId: sel.doctor.id })}
             className={'mt-auto h-[54px] flex-none rounded-xl text-[16px] font-semibold ' + (sel && !busy ? 'bg-brand text-white' : 'cursor-default bg-[#dcdfe4] text-muted')}
           >
-            {busy ? 'Asking…' : sel ? 'Ask for ' + slotLabel(sel, zone) : 'Tap a time above'}
+            {busy ? 'Sending...' : sel ? 'Request ' + slotLabel(sel.start, sel.doctor.timezone) : 'Tap a time above'}
           </button>
         </div>
       )}
 
-      {status === 'picked' && (
-        <div className="mt-7 flex flex-1 flex-col items-center text-center">
-          <div className="label">You asked for</div>
-          <div className="wide text-h2 leading-[1.2] font-demi">{slotText}</div>
-          <div className="mt-3.5 flex items-center gap-2 font-medium text-accent-ink">
-            <span className="size-2 animate-blink rounded-full bg-accent" />
-            Waiting on {doctor.name} to approve
-          </div>
-          <button type="button" className="link mt-auto h-12" disabled={busy} onClick={() => act('giveback')}>
-            Pick a different time
-          </button>
-        </div>
-      )}
-
-      {status === 'approved' && (
+      {status !== 'sent' && (
         <div className="mt-6 flex flex-1 flex-col items-center text-center">
-          <div className="font-semibold text-brand">You're booked</div>
+          <div className="font-semibold text-brand">{status === 'approved' ? "You're booked" : 'Waiting for ' + doctor.name + ' to confirm'}</div>
           <div className="wide text-h2 leading-[1.2] font-demi">{slotText}</div>
           <dl className="mt-4 w-full text-left">
             <Row label="Where">{doctor.location}</Row>
             <Row label="With" last>{doctor.name}</Row>
           </dl>
-          <Link
-            to={"/patient/feedback?r=" + encodeURIComponent(token)}
-            className="mt-auto flex h-[50px] w-full items-center justify-center rounded-xl font-semibold shadow-[0_0_0_1.5px_var(--color-brand)]"
-          >
-            After the visit: tell us how it went
-          </Link>
+          {status === 'approved' && (
+            <Link
+              to={'/patient/feedback?r=' + encodeURIComponent(token)}
+              className="mt-6 flex h-[50px] w-full items-center justify-center rounded-xl font-semibold shadow-[0_0_0_1.5px_var(--color-brand)]"
+            >
+              After the visit: tell us how it went
+            </Link>
+          )}
+          <button type="button" className="link mt-auto h-12" disabled={busy} onClick={() => act('giveback')}>
+            Pick a different time
+          </button>
         </div>
       )}
     </Phone>
