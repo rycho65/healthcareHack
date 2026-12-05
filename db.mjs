@@ -32,8 +32,11 @@ SCHEMA DICTIONARY
 Doctor
     Represents: one doctor who can send or receive referrals.
     Fields: name, specialty, location, insurance (accepted plans),
-            patients (Patient ids), schedule, network (Doctor ids)
+            patients (Patient ids), schedule, network (Doctor ids),
+            calendarId, timezone
     Why: everything the agent needs to decide whether to refer to this doctor.
+         calendarId links the doctor's Google Calendar, which calendar.mjs
+         reads to find open appointment slots.
 
 ContactInfo (nested inside Patient)
     Represents: how to reach a patient.
@@ -79,6 +82,12 @@ const doctorSchema = new Schema({
   // Free-form text for now, e.g. "Mon-Fri 9am-5pm".
   schedule: String,
   network: [pointerTo("Doctor")],
+  // The doctor's Google Calendar ID, e.g. "...@group.calendar.google.com".
+  // The calendar must be shared with the service account. Empty means the
+  // doctor's availability cannot be looked up yet.
+  calendarId: String,
+  // IANA time zone name. Office hours in calendar.mjs are read in this zone.
+  timezone: { type: String, default: "America/New_York" },
 });
 
 // _id: false because this is part of a patient, not a record of its own.
