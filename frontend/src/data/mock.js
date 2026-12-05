@@ -130,6 +130,16 @@ export const PATIENTS = [
   },
 ];
 
-export const TIMELINES = ['Within 1 week', 'Within 2 weeks', 'Within a month', 'None needed'];
+// How soon the patient needs to be seen, most urgent first. The referring
+// doctor rates it on the referral. `value` is what the backend stores
+// (ACUITY_LEVELS in db.mjs). The Refer page gets its list from the server;
+// this copy is for the pages that still run on mock data.
+export const ACUITY = [
+  { value: 'EMERGENT', label: 'Emergent' },
+  { value: 'URGENT', label: 'Urgent' },
+  { value: 'SEMI-URGENT', label: 'Semi-urgent' },
+  { value: 'ROUTINE', label: 'Routine' },
+  { value: 'ELECTIVE', label: 'Elective' },
+];
 
 export const REFERRAL_NO = 'R-2026-1204-07';

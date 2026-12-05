@@ -4,7 +4,7 @@ import AppHeader from '../components/Headers.jsx';
 import { Initials } from '../components/Avatar.jsx';
 import Modal from '../components/Modal.jsx';
 import ApproveView from '../components/referral/ApproveView.jsx';
-import { REFERRER } from '../data/mock.js';
+import { ACUITY, REFERRER } from '../data/mock.js';
 import { useReferral } from '../state/flow.jsx';
 
 // "Incoming patients", the specialist's side. A patient only shows up here
@@ -15,6 +15,7 @@ export default function Incoming() {
   const [open, setOpen] = useState(false);
 
   const approved = stage === 'approved';
+  const acuity = ACUITY.find((a) => a.value === flow.acuity);
   // Checked on the stage, so the demo's stand-in patient never shows up here.
   const scheduled = stage === 'picked' || approved;
   const status = approved
@@ -42,7 +43,7 @@ export default function Incoming() {
                 <span className="block font-semibold">{who.name}</span>
                 <span className="label block">from {REFERRER.name}, {REFERRER.clinic}</span>
               </span>
-              <span className="label hidden sm:block">{flow.note || flow.need.reason || 'No reason given'}{patient.plan ? ', ' + patient.plan : ''}</span>
+              <span className="label hidden sm:block">{acuity && <strong className="font-semibold text-ink">{acuity.label}, </strong>}{flow.note || flow.need.reason || 'No reason given'}{patient.plan ? ', ' + patient.plan : ''}</span>
               <span className={'text-right text-small ' + status.className}>{status.text}</span>
             </button>
           ) : (

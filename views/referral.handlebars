@@ -1,0 +1,47 @@
+<h1>Referrals</h1>
+
+<form method="post" action="/referrals">
+  <p>
+    <label>Patient
+      <select name="patientId" required>
+        <option value="">-- pick one --</option>
+        {{#each patients}}<option value="{{_id}}">{{name}}</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <p>
+    <label>Refer to
+      <select name="doctorId" required>
+        <option value="">-- pick one --</option>
+        {{#each doctors}}<option value="{{_id}}">{{name}} ({{specialty}})</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <p><label>Reason for referral<br><textarea name="reason" rows="3" cols="60"></textarea></label></p>
+
+  {{! The referring doctor rates how soon the patient needs to be seen.
+      The choices come from ACUITY_LEVELS in db.mjs. Nothing is picked for
+      them: "required" makes the browser ask for one. }}
+  <fieldset>
+    <legend>Acuity</legend>
+    {{#each acuityLevels}}
+      <label><input type="radio" name="acuity" value="{{value}}" required> {{label}}</label>
+    {{/each}}
+  </fieldset>
+
+  <p><button>Send referral</button></p>
+</form>
+
+<h2>Sent</h2>
+{{! Most urgent first. }}
+<ul>
+  {{#each referrals}}
+    <li>
+      <b>{{acuity}}</b>: {{patientName}}, referred to {{doctorName}}.
+      Status: {{status}}. Sent {{sent}}.
+      {{#if reason}}Reason: {{reason}}{{/if}}
+    </li>
+  {{else}}
+    <li>None yet.</li>
+  {{/each}}
+</ul>

@@ -17,6 +17,8 @@ Records point at each other by id instead of copying each other's data:
     Appointment --patient-->   Patient
     Appointment --doctor-->    Doctor
     Referral --patient, doctor--> Patient, Doctor
+    Feedback --patient, doctor--> Patient, Doctor
+    Feedback --appointment-->  Appointment (optional)
     Message (stands alone for now)
 
 MongoDB gives every record a unique id automatically, in the field "_id"
@@ -76,11 +78,46 @@ Appointment
     Why: an appointment starts as a request ("requested") that the doctor
          confirms or declines, so its status has to be stored somewhere.
          See appointments.mjs for how it moves between statuses.
+
+Referral
+    Represents: one doctor sending one patient to another doctor.
+    Fields: patient, doctor (the doctor referred to), reason, acuity, status
+    Why: the referring doctor rates the acuity (how soon the patient needs
+         to be seen) when writing the referral, before any appointment
+         exists. schedule/score.mjs uses it to weigh how much a delay costs.
+
+Feedback
+    Represents: what a patient said about one visit, once it is over.
+    Fields: patient, doctor, appointment (optional), rating (1 to 5 stars,
+            in half-star steps), comments
+    Why: one record per answered feedback form, so the patient's own words
+         are kept. feedback.mjs saves these and keeps Doctor.rating and
+         Doctor.ratingCount equal to the average and number of them.
+
+CONSTANT DICTIONARY
+-------------------
+ACUITY_LEVELS
+    The acuity categories a referral can have, most urgent first:
+    "EMERGENT", "URGENT", "SEMI-URGENT", "ROUTINE", "ELECTIVE".
+    Read from ACUITY in schedule/constants.mjs, which also holds what each
+    level means for scheduling, so the names exist in one place only.
+
+MIN_RATING, MAX_RATING, RATING_STEP
+    The lowest and highest star rating a patient can give (1 and 5), and the
+    smallest step between two ratings (0.5, half a star).
+
+isRating(value)
+    Purpose: say whether a number is a rating a patient can give:
+             1, 1.5, 2, ... up to 5.
+    Parameters: value (anything)
+    Returns: true or false
 */
 
 // mongoose is a third-party library on top of the official MongoDB driver.
 // It checks that data matches a schema before saving it.
 import mongoose from "mongoose";
+// The acuity levels and what each means for scheduling.
+import { ACUITY } from "./schedule/constants.mjs";
 
 const { Schema, model } = mongoose;
 
@@ -154,13 +191,19 @@ const messageSchema = new Schema(
   { timestamps: true },
 );
 
+// How soon a referred patient needs to be seen, most urgent first.
+export const ACUITY_LEVELS = Object.keys(ACUITY);
+
 // A doctor referring a patient to another doctor.
 const referralSchema = new Schema(
   {
     patient: { ...pointerTo("Patient"), required: true },
     doctor: { ...pointerTo("Doctor"), required: true },
     reason: String,
-    timeline: String,
+    // Rated by the referring doctor. Must be one of ACUITY_LEVELS.
+    // (Referrals saved before this field existed have a "timeline" text
+    // instead; they can still be read, but not saved again without an acuity.)
+    acuity: { type: String, enum: ACUITY_LEVELS, required: true },
     status: { type: String, default: "sent" },
   },
   { timestamps: true },
@@ -192,6 +235,43 @@ const appointmentSchema = new Schema(
   { timestamps: true },
 );
 
+// The star scale on the patient's feedback form.
+export const MIN_RATING = 1;
+export const MAX_RATING = 5;
+// Patients can give half stars: 1, 1.5, 2, ... 5.
+export const RATING_STEP = 0.5;
+
+// Dividing by the step turns a valid rating into a whole number (3.5 -> 7).
+export const isRating = (value) =>
+  typeof value === "number" &&
+  value >= MIN_RATING &&
+  value <= MAX_RATING &&
+  Number.isInteger(value / RATING_STEP);
+
+const feedbackSchema = new Schema(
+  {
+    patient: { ...pointerTo("Patient"), required: true },
+    // The doctor the patient saw and is rating.
+    doctor: { ...pointerTo("Doctor"), required: true },
+    // The visit the feedback is about. Empty when feedback is entered by
+    // hand without an appointment.
+    appointment: pointerTo("Appointment"),
+    // "How was your experience with Dr X?" from 1 star (poor) to 5, in half
+    // stars: 3.5 is three and a half.
+    rating: {
+      type: Number,
+      required: true,
+      min: MIN_RATING,
+      max: MAX_RATING,
+      validate: { validator: isRating, message: "rating must be 1 to 5 stars in half-star steps" },
+    },
+    // Anything else the patient wants to say. Optional.
+    comments: { type: String, trim: true, maxlength: 2000 },
+  },
+  // createdAt is when the patient sent the form.
+  { timestamps: true },
+);
+
 // model(name, schema) creates the object that talks to one collection.
 // MongoDB names the collection after it: "Doctor" is stored in "doctors".
 export const Doctor = model("Doctor", doctorSchema);
@@ -200,6 +280,7 @@ export const VisitStats = model("VisitStats", visitStatsSchema);
 export const Message = model("Message", messageSchema);
 export const Appointment = model("Appointment", appointmentSchema);
 export const Referral = model("Referral", referralSchema);
+export const Feedback = model("Feedback", feedbackSchema);
 
 // Purpose: connect this program to MongoDB.
 // Input: the MONGODB_URI environment variable (the secret connection string).

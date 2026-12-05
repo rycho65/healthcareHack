@@ -1,0 +1,162 @@
+{{! The patient's feedback page for one visit. server.mjs renders it with
+    layout: false, so this file is the whole page: the staff menu is left out
+    and the styling is here, sized for a phone.
+
+    The stars are five buttons. Tapping one picks that many stars; tapping
+    the same one again makes it a half (4 becomes 3.5), and once more brings
+    it back. The short script at the bottom keeps the chosen number in a
+    hidden input named "rating", which is what the form sends. }}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How was your visit?</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #ecedef;
+      color: #15181d;
+      font: 16px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif;
+    }
+    main {
+      max-width: 420px;
+      min-height: 100vh;
+      margin: 0 auto;
+      padding: 28px 22px 32px;
+      background: #f7f8f9;
+    }
+    .visit { margin: 0; color: #565e6b; font-size: 14px; }
+    h1 { margin: 6px 0 26px; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
+    fieldset { margin: 0; padding: 0; border: 0; }
+    legend, .question { display: block; margin: 0 0 10px; padding: 0; font-weight: 600; }
+    .rate { display: flex; align-items: center; justify-content: space-between; }
+    .stars { display: flex; gap: 2px; }
+    /* Each star is two drawings on top of each other: an empty one, and an
+       orange one that is cut off on the right. The cut decides how much of
+       the star looks filled: all of it, the left half, or nothing. */
+    .star { position: relative; width: 52px; height: 52px; margin: 0; padding: 4px; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+    .star:hover { background: none; }
+    .star svg { position: absolute; top: 4px; left: 4px; width: 44px; height: 44px; stroke-width: 1.2; stroke-linejoin: round; }
+    .star .empty { fill: #fff; stroke: #b9bec6; }
+    .star .filled { fill: #e8590c; stroke: #e8590c; clip-path: inset(0 100% 0 0); }
+    .star.full .filled { clip-path: inset(0); }
+    .star.half .filled { clip-path: inset(0 50% 0 0); }
+    .star:active svg { transform: scale(0.9); }
+    .star:focus-visible { outline: 2px solid #1b4de4; outline-offset: 1px; }
+    .chosen { font-size: 24px; white-space: nowrap; }
+    .chosen small { color: #565e6b; font-size: 13px; }
+    .hint { margin: 4px 0 26px; color: #565e6b; font-size: 13px; }
+    .optional { color: #565e6b; font-weight: 400; }
+    textarea {
+      display: block;
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #d3d6db;
+      border-radius: 12px;
+      background: #fff;
+      color: inherit;
+      font: inherit;
+      resize: vertical;
+    }
+    textarea:focus { border-color: #1b4de4; outline: 2px solid #1b4de4; outline-offset: -1px; }
+    .send {
+      width: 100%;
+      height: 54px;
+      margin-top: 22px;
+      border: 0;
+      border-radius: 12px;
+      background: #1b4de4;
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .send:hover { background: #1640c4; }
+    .send:disabled { background: #dcdfe4; color: #565e6b; cursor: default; }
+    .done { padding-top: 22vh; text-align: center; }
+    .done .check { width: 84px; height: 84px; margin: 0 auto 22px; border-radius: 50%; background: #1b4de4; }
+    .done .check svg { display: block; width: 84px; height: 84px; fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+    .done h1 { margin-bottom: 8px; }
+    .done p { margin: 0; color: #565e6b; }
+  </style>
+</head>
+<body>
+  <main>
+    {{#if error}}
+      <h1>{{error}}</h1>
+    {{else if sent}}
+      <div class="done">
+        <div class="check"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M11 21l6 6 12-13"/></svg></div>
+        <h1>Thanks, {{patientFirstName}}.</h1>
+        <p>Your feedback on your visit with {{doctorName}} was sent.</p>
+      </div>
+    {{else}}
+      <p class="visit">Your visit with {{doctorName}}, {{when}}</p>
+      <h1>How did it go, {{patientFirstName}}?</h1>
+
+      <form method="post" action="/feedback">
+        <input type="hidden" name="appointmentId" value="{{appointmentId}}">
+
+        {{! Filled in by the script when a star is tapped. }}
+        <input type="hidden" name="rating" id="rating" value="">
+
+        <p class="question" id="question">How was your experience with {{doctorName}}?</p>
+        <div class="rate">
+          <div class="stars" role="group" aria-labelledby="question">
+            {{#each stars}}
+              <button type="button" class="star" data-star="{{this}}" aria-label="{{this}} of {{../maxRating}} stars">
+                <svg class="empty" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.52l-5.88 3.09 1.12-6.55L2.48 9.42l6.58-.96z"/></svg>
+                <svg class="filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.52l-5.88 3.09 1.12-6.55L2.48 9.42l6.58-.96z"/></svg>
+              </button>
+            {{/each}}
+          </div>
+          <div class="chosen" id="chosen" aria-live="polite"></div>
+        </div>
+        <p class="hint">Tap a star again for a half.</p>
+
+        <label class="question" for="comments">Additional comments <span class="optional">Optional</span></label>
+        <textarea id="comments" name="comments" rows="4" maxlength="2000"></textarea>
+
+        <button class="send" id="send" disabled>Tap a star to rate</button>
+      </form>
+
+      <script>
+        // The lowest rating a patient can give, from MIN_RATING in db.mjs.
+        const lowest = {{minRating}};
+        const highest = {{maxRating}};
+        const ratingInput = document.getElementById("rating");
+        const chosen = document.getElementById("chosen");
+        const send = document.getElementById("send");
+        const stars = [...document.querySelectorAll(".star")];
+        let rating = null;
+
+        // Purpose: show the current rating on the page and put it in the form.
+        function show() {
+          for (const star of stars) {
+            const number = Number(star.dataset.star);
+            star.classList.toggle("full", rating >= number);
+            star.classList.toggle("half", rating === number - 0.5);
+          }
+          ratingInput.value = rating;
+          chosen.innerHTML = rating + " <small>of " + highest + "</small>";
+          send.disabled = false;
+          send.textContent = "Send feedback";
+        }
+
+        for (const star of stars) {
+          star.addEventListener("click", () => {
+            const number = Number(star.dataset.star);
+            // A second tap on the same star takes half a star off, unless
+            // that would go below the lowest rating.
+            const half = number - 0.5;
+            rating = rating === number && half >= lowest ? half : number;
+            show();
+          });
+        }
+      </script>
+    {{/if}}
+  </main>
+</body>
+</html>

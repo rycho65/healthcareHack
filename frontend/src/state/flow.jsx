@@ -25,10 +25,13 @@ const INITIAL = {
   need: DEFAULT_NEED,
   doctorId: null,
   note: '', // reason for referral as it will be sent
-  timeline: 1, // index into TIMELINES
+  // One of ACUITY's values, rated by the referring doctor. Mock: the Refer
+  // page saves the real one to the database, so this stands in for it here.
+  acuity: 'SEMI-URGENT',
   stage: 'draft', // draft -> sent -> picked -> approved
   slot: null, // { day, time } once the patient picks
   schedules: {}, // open times specialists entered by hand, keyed by doctor id
+  feedback: null, // { rating: 1 to 5, comments } once the patient sends the feedback form
 };
 
 function load() {

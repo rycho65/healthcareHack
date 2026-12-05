@@ -7,7 +7,11 @@ The web server: shows four forms and saves what is typed into MongoDB.
 2. For each of doctors, patients, visits and messages, define two routes:
      GET  reads the saved records and shows the page (form + list).
      POST takes the submitted form, saves it, and redirects back to the GET.
-3. Connect to MongoDB, then start listening for requests.
+3. Referrals work the same way; the referring doctor also rates the acuity.
+4. Feedback has two pages: /feedback for staff (form + list), and
+   /feedback/<appointment id>, the page a patient opens after their visit to
+   give 1 to 5 stars (half stars allowed) and a comment. Saving is done by feedback.mjs.
+5. Connect to MongoDB, then start listening for requests.
 
 FUNCTION DICTIONARY
 -------------------
@@ -20,6 +24,27 @@ splitCommaText(text)
     Purpose: turn "Aetna, Cigna" into ["Aetna", "Cigna"].
     Parameters: text (string or undefined)
     Returns: a list of trimmed, non-empty strings
+
+acuityLabel(acuity)
+    Purpose: turn a stored acuity such as "SEMI-URGENT" into "Semi-urgent".
+    Parameters: acuity (string, or undefined for an old referral without one)
+    Returns: the text to show
+
+starText(rating)
+    Purpose: draw a rating as text for the staff pages.
+    Parameters: rating (1 to 5 in half steps)
+    Returns: e.g. "★★★½" for 3.5
+
+starChoices()
+    Purpose: list the star ratings the staff feedback form offers.
+    Parameters: none
+    Returns: a list of { value, label, stars }, lowest first, e.g.
+             { value: 3.5, label: "3.5 stars", stars: "★★★½" }
+
+formatDate(date)
+    Purpose: show a saved date on the staff pages, in New York time.
+    Parameters: date (Date)
+    Returns: text such as "Dec 5, 2:30 AM"
 
 startServer()
     Purpose: connect to the database, then open the web port.
@@ -43,7 +68,21 @@ import mongoose from "mongoose";
 // .handlebars files (HTML with {{placeholders}}).
 import { engine } from "express-handlebars";
 import { api } from "./api.mjs";
-import { Doctor, Patient, VisitStats, Message, Appointment, connectToDatabase } from "./db.mjs";
+import {
+  Doctor,
+  Patient,
+  VisitStats,
+  Message,
+  Appointment,
+  Referral,
+  Feedback,
+  ACUITY_LEVELS,
+  MIN_RATING,
+  MAX_RATING,
+  RATING_STEP,
+  connectToDatabase,
+} from "./db.mjs";
+import { recordFeedback, FeedbackError } from "./feedback.mjs";
 import { getOpenSlots, formatSlot, SlotTakenError } from "./calendar.mjs";
 import {
   requestAppointmentFor,
@@ -79,6 +118,28 @@ const mongooseIdOk = (text) => /^[0-9a-f]{24}$/i.test(text);
 
 const splitCommaText = (text = "") =>
   text.split(",").map((part) => part.trim()).filter((part) => part !== "");
+
+const acuityLabel = (acuity) =>
+  acuity ? acuity.charAt(0) + acuity.slice(1).toLowerCase() : "Not rated";
+
+// A full star for each whole star, then "½" if the rating ends in a half.
+const starText = (rating) => "★".repeat(Math.floor(rating)) + (Number.isInteger(rating) ? "" : "½");
+
+// One entry per rating a patient can give (1, 1.5, 2, ... 5), lowest first.
+const starChoices = () =>
+  Array.from({ length: (MAX_RATING - MIN_RATING) / RATING_STEP + 1 }, (unused, index) => {
+    const value = MIN_RATING + index * RATING_STEP;
+    return { value, label: value === 1 ? "1 star" : `${value} stars`, stars: starText(value) };
+  });
+
+const formatDate = (date) =>
+  date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/New_York",
+  });
 
 // Notes that apply to every route below:
 // - "await" pauses this handler until the database answers, while Node keeps
@@ -320,6 +381,160 @@ app.post("/appointments/:id/:decision", async (req, res) => {
     }
     throw error;
   }
+});
+
+// ---------- Referrals ----------
+// A doctor sends a patient to another doctor and rates the acuity: how soon
+// the patient needs to be seen. The React Refer page saves referrals through
+// api.mjs; this page saves the same record and lists every referral.
+
+app.get("/referrals", async (req, res) => {
+  const [doctors, patients, referrals] = await Promise.all([
+    Doctor.find().sort({ name: 1 }).select("name specialty").lean(),
+    Patient.find().sort({ name: 1 }).lean(),
+    Referral.find().sort({ createdAt: -1 }).populate("patient").populate("doctor").lean(),
+  ]);
+
+  // Most urgent first; referrals without an acuity (saved before the field
+  // existed) go last. Within one acuity the newest stays on top, because
+  // Array.sort keeps the order of items that compare as equal.
+  const urgency = (referral) => {
+    const position = ACUITY_LEVELS.indexOf(referral.acuity);
+    return position === -1 ? ACUITY_LEVELS.length : position;
+  };
+  referrals.sort((a, b) => urgency(a) - urgency(b));
+
+  res.render("referral", {
+    doctors,
+    patients,
+    acuityLevels: ACUITY_LEVELS.map((value) => ({ value, label: acuityLabel(value) })),
+    referrals: referrals.map((referral) => ({
+      acuity: acuityLabel(referral.acuity),
+      patientName: referral.patient?.name ?? "(deleted patient)",
+      doctorName: referral.doctor?.name ?? "(deleted doctor)",
+      reason: referral.reason,
+      status: referral.status,
+      sent: formatDate(referral.createdAt),
+    })),
+  });
+});
+
+app.post("/referrals", async (req, res) => {
+  const { patientId, doctorId, acuity } = req.body;
+
+  // The doctor has to rate the acuity; there is no default.
+  if (!ACUITY_LEVELS.includes(acuity)) {
+    return res.status(400).send("Pick an acuity.");
+  }
+  // Look both up first, so a referral never points at a missing record.
+  const [patient, doctor] = await Promise.all([
+    mongooseIdOk(patientId) ? Patient.findById(patientId) : null,
+    mongooseIdOk(doctorId) ? Doctor.findById(doctorId) : null,
+  ]);
+  if (!patient || !doctor) {
+    return res.status(400).send("Pick an existing patient and doctor.");
+  }
+
+  await Referral.create({
+    patient: patient._id,
+    doctor: doctor._id,
+    reason: req.body.reason?.trim() || undefined,
+    acuity,
+  });
+  // The link goes both ways, as in api.mjs. $addToSet adds a value to a list
+  // only if it is not in it yet.
+  await Promise.all([
+    Patient.updateOne({ _id: patient._id }, { $addToSet: { doctors: doctor._id } }),
+    Doctor.updateOne({ _id: doctor._id }, { $addToSet: { patients: patient._id } }),
+  ]);
+  res.redirect("/referrals");
+});
+
+// ---------- Feedback ----------
+// After a visit the patient rates their experience with the doctor from 1 to
+// 5 stars and can add a comment. feedback.mjs saves it and updates the
+// doctor's average rating.
+//   /feedback                    staff page: enter feedback by hand, see all of it
+//   /feedback/<appointment id>   the patient's own page for one visit. This is
+//                                the link to text the patient once the visit is done.
+
+app.get("/feedback", async (req, res) => {
+  const [doctors, patients, feedback, confirmed] = await Promise.all([
+    Doctor.find().sort({ name: 1 }).select("name specialty").lean(),
+    Patient.find().sort({ name: 1 }).lean(),
+    Feedback.find().sort({ createdAt: -1 }).populate("patient").populate("doctor").lean(),
+    Appointment.find({ status: "confirmed" }).sort({ start: -1 }).populate("patient").populate("doctor").lean(),
+  ]);
+
+  // Visits the patient has not rated yet, with the link to send them.
+  const ratedAppointmentIds = new Set(feedback.map((entry) => String(entry.appointment ?? "")));
+  const waiting = confirmed
+    .filter((appointment) => !ratedAppointmentIds.has(String(appointment._id)))
+    .map((appointment) => ({
+      when: formatSlot(appointment, appointment.doctor?.timezone),
+      patientName: appointment.patient?.name ?? "(deleted patient)",
+      doctorName: appointment.doctor?.name ?? "(deleted doctor)",
+      link: `/feedback/${appointment._id}`,
+    }));
+
+  res.render("feedback", {
+    doctors,
+    patients,
+    stars: starChoices(),
+    waiting,
+    feedback: feedback.map((entry) => ({
+      stars: starText(entry.rating),
+      rating: entry.rating,
+      maxRating: MAX_RATING,
+      patientName: entry.patient?.name ?? "(deleted patient)",
+      doctorName: entry.doctor?.name ?? "(deleted doctor)",
+      comments: entry.comments,
+      sent: formatDate(entry.createdAt),
+    })),
+  });
+});
+
+// The patient's page. It has no menu and its own styling, because the patient
+// opens it on their phone from a link.
+app.get("/feedback/:appointmentId", async (req, res) => {
+  const { appointmentId } = req.params;
+  const appointment = mongooseIdOk(appointmentId)
+    ? await Appointment.findById(appointmentId).populate("patient").populate("doctor").lean()
+    : null;
+
+  // layout: false sends the page without views/layouts/main.handlebars.
+  if (!appointment || !appointment.patient || !appointment.doctor || appointment.status !== "confirmed") {
+    return res.status(404).render("feedback-form", { layout: false, error: "This feedback link is not valid." });
+  }
+
+  const sent = await Feedback.findOne({ appointment: appointment._id }).lean();
+  res.render("feedback-form", {
+    layout: false,
+    appointmentId,
+    doctorName: appointment.doctor.name,
+    // "Prisha Ray" -> "Prisha"
+    patientFirstName: appointment.patient.name.trim().split(/\s+/)[0],
+    when: formatSlot(appointment, appointment.doctor.timezone),
+    // The page draws this many stars; its script turns taps into a rating.
+    stars: Array.from({ length: MAX_RATING }, (unused, index) => index + 1),
+    minRating: MIN_RATING,
+    maxRating: MAX_RATING,
+    sent: Boolean(sent),
+  });
+});
+
+// Both feedback forms post here. The patient's page sends appointmentId; the
+// staff page sends patientId and doctorId instead.
+app.post("/feedback", async (req, res) => {
+  const { appointmentId, patientId, doctorId, rating, comments } = req.body;
+  try {
+    await recordFeedback({ appointmentId, patientId, doctorId, rating, comments });
+  } catch (error) {
+    if (error instanceof FeedbackError) return res.status(400).send(error.message);
+    throw error;
+  }
+  // Back to the page the form was on.
+  res.redirect(appointmentId ? `/feedback/${appointmentId}` : "/feedback");
 });
 
 // Purpose: start everything in the right order.

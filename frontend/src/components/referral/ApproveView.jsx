@@ -1,5 +1,5 @@
 import ReferralLine from '../ReferralLine.jsx';
-import { DAYS, REFERRAL_NO, REFERRER, TIMELINES } from '../../data/mock.js';
+import { ACUITY, DAYS, REFERRAL_NO, REFERRER } from '../../data/mock.js';
 import { useReferral } from '../../state/flow.jsx';
 
 // Step 7, on the specialist's own screen: the specialist (not the referring
@@ -11,6 +11,9 @@ export default function ApproveView({ onClose }) {
   const done = stage === 'approved';
   const asked = stage === 'picked';
   const day = DAYS[slot.day];
+  const acuity = ACUITY.find((a) => a.value === flow.acuity);
+  // The two most pressing categories stand out in orange.
+  const pressing = flow.acuity === 'EMERGENT' || flow.acuity === 'URGENT';
 
   const headline = done
     ? 'Booked for ' + day.long + ' at ' + slot.time + '.'
@@ -38,16 +41,17 @@ export default function ApproveView({ onClose }) {
           complete={done}
         />
 
-        <dl className="mt-5 grid w-full max-w-[1040px] grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 md:grid-cols-4">
+        <dl className="mt-5 grid w-full max-w-[1040px] grid-cols-2 gap-x-6 gap-y-3 border-y border-line py-4 md:grid-cols-5">
           {[
-            ['Reason', flow.need.reason || 'Not given'],
+            // The reason is the longest text, so it gets two columns.
+            ['Reason', flow.need.reason || 'Not given', 'col-span-2'],
+            ['Acuity', acuity ? acuity.label : 'Not rated', pressing ? 'text-accent-ink' : ''],
             ['Insurance', patient.plan || 'Not entered'],
-            ['Recommended timeline', TIMELINES[flow.timeline] || TIMELINES[1]],
             ['Requested time', asked || done ? slotText : 'Not yet'],
-          ].map(([label, value]) => (
-            <div key={label}>
+          ].map(([label, value, tone = '']) => (
+            <div key={label} className={tone.startsWith('col-') ? tone : ''}>
               <dt className="label">{label}</dt>
-              <dd className="mt-0.5 text-lead font-semibold">{value}</dd>
+              <dd className={'mt-0.5 text-lead font-semibold ' + tone}>{value}</dd>
             </div>
           ))}
         </dl>

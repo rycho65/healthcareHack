@@ -1,0 +1,51 @@
+<h1>Feedback</h1>
+
+<h2>1. Visits waiting for feedback</h2>
+<p>Once a visit is done, send the patient their link. It opens a page with only the feedback form.</p>
+<ul>
+  {{#each waiting}}
+    <li><b>{{when}}</b>: {{patientName}} with {{doctorName}}. <a href="{{link}}">Patient's feedback link</a></li>
+  {{else}}
+    <li>No confirmed visits are waiting for feedback.</li>
+  {{/each}}
+</ul>
+
+<h2>2. Enter feedback by hand</h2>
+<form method="post" action="/feedback">
+  <p>
+    <label>Patient
+      <select name="patientId" required>
+        <option value="">-- pick one --</option>
+        {{#each patients}}<option value="{{_id}}">{{name}}</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <p>
+    <label>Doctor they saw
+      <select name="doctorId" required>
+        <option value="">-- pick one --</option>
+        {{#each doctors}}<option value="{{_id}}">{{name}} ({{specialty}})</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <fieldset>
+    <legend>How was the experience with this doctor?</legend>
+    {{#each stars}}
+      <label><input type="radio" name="rating" value="{{value}}" required> {{label}} {{stars}}</label><br>
+    {{/each}}
+  </fieldset>
+  <p><label>Additional comments<br><textarea name="comments" rows="3" cols="60" maxlength="2000"></textarea></label></p>
+  <button>Save feedback</button>
+</form>
+
+<h2>Received</h2>
+<ul>
+  {{#each feedback}}
+    <li>
+      <b>{{stars}}</b> ({{rating}} of {{maxRating}}): {{patientName}} about {{doctorName}}, {{sent}}.
+      {{#if comments}}"{{comments}}"{{/if}}
+    </li>
+  {{else}}
+    <li>None yet.</li>
+  {{/each}}
+</ul>
