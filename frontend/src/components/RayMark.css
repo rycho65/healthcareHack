@@ -1,0 +1,65 @@
+/*
+ * FILE DESCRIPTION
+ * Motion for RayMark.jsx, the face of Ray (the Relay assistant).
+ * Every rule is scoped under .ray-mark so nothing leaks into the app.
+ * The three states are set by a class on the <svg>:
+ *   .ray-idle, .ray-listening, .ray-responding
+ */
+
+.ray-mark { display: block; flex: none; overflow: visible; }
+
+/* Each moving part scales around the middle of the heart. */
+.ray-mark .ray-heart,
+.ray-mark .ray-ring,
+.ray-mark .ray-body { transform-box: view-box; transform-origin: 32px 34px; }
+.ray-mark .ray-eyes { transform-box: fill-box; transform-origin: center; }
+.ray-mark .ray-ring { opacity: 0; }
+.ray-mark .ray-trace-base { opacity: 0; }
+.ray-mark .ray-trace { opacity: 0; stroke-dasharray: 26 60; stroke-dashoffset: 26; }
+
+/* Idle: a slow, calm heartbeat and a blink now and then. */
+.ray-idle .ray-heart { animation: ray-beat 2.4s ease-in-out infinite; }
+.ray-idle .ray-eyes  { animation: ray-blink 4.6s infinite; }
+@keyframes ray-beat {
+  0%, 30%, 100% { transform: scale(1); }
+  8%  { transform: scale(1.07); }
+  16% { transform: scale(1.01); }
+  23% { transform: scale(1.045); }
+}
+@keyframes ray-blink {
+  0%, 44%, 50%, 92%, 100% { transform: scaleY(1); }
+  47%, 96% { transform: scaleY(0.1); }
+}
+
+/* Listening: eyes widen and heart-shaped rings pulse outward. */
+.ray-listening .ray-eyes { animation: ray-widen 1.6s ease-in-out infinite; }
+.ray-listening .ray-ring { animation: ray-pulse 1.6s ease-out infinite; }
+.ray-listening .ray-ring-2 { animation-delay: 0.8s; }
+@keyframes ray-widen {
+  0%, 100% { transform: scale(1.06); }
+  50%      { transform: scale(1.2); }
+}
+@keyframes ray-pulse {
+  0%   { transform: scale(1);    opacity: 0.9; }
+  100% { transform: scale(1.38); opacity: 0; }
+}
+
+/* Responding: a quicker heartbeat, eyes glance side to side and a
+   heartbeat trace runs across the heart. */
+.ray-responding .ray-heart { animation: ray-beat 1.2s ease-in-out infinite; }
+.ray-responding .ray-eyes  { animation: ray-glance 2.4s ease-in-out infinite; }
+.ray-responding .ray-trace-base { opacity: 0.35; }
+.ray-responding .ray-trace { opacity: 1; animation: ray-trace 1.2s linear infinite; }
+@keyframes ray-glance {
+  0%, 100% { transform: translateX(-2.5px); }
+  50%      { transform: translateX(2.5px); }
+}
+@keyframes ray-trace {
+  0%   { stroke-dashoffset: 26; }
+  100% { stroke-dashoffset: -34; }
+}
+
+/* People who ask their system for less motion get a still icon. */
+@media (prefers-reduced-motion: reduce) {
+  .ray-mark * { animation: none !important; }
+}
