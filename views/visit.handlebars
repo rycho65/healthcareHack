@@ -1,0 +1,46 @@
+<h1>Visit stats</h1>
+
+<form method="post" action="/visits">
+  <p>
+    <label>Patient
+      <select name="patientId" required>
+        <option value="">-- pick one --</option>
+        {{#each patients}}<option value="{{_id}}">{{name}}</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <p><label>Scheduled time <input name="scheduledTime" type="datetime-local"></label></p>
+  <p><label>Visit time <input name="time" type="datetime-local"></label></p>
+  <p>
+    <label>Success
+      <select name="success">
+        <option value="">not yet</option>
+        <option value="yes">yes</option>
+        <option value="no">no</option>
+      </select>
+    </label>
+  </p>
+  <p><label>Wait time (minutes) <input name="waitTimeMinutes" type="number" min="0" step="1"></label></p>
+  <p><label>Distance (miles) <input name="distanceMiles" type="number" min="0" step="any"></label></p>
+  <button>Save visit</button>
+</form>
+
+<h2>Saved</h2>
+{{#each patients}}
+  <h3>{{name}}</h3>
+  <ul>
+    {{#each visitStats}}
+      <li>
+        Scheduled: {{scheduledTime}}.
+        Visited: {{time}}.
+        Success: {{success}}.
+        Wait: {{waitTimeMinutes}} min.
+        Distance: {{distanceMiles}} mi.
+      </li>
+    {{else}}
+      <li>No visits yet.</li>
+    {{/each}}
+  </ul>
+{{else}}
+  <p>Add a patient first.</p>
+{{/each}}

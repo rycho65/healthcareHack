@@ -42,7 +42,7 @@ ContactInfo (nested inside Patient)
 
 Patient
     Represents: one patient being referred.
-    Fields: insurance, location, contactInfo, doctors (Doctor ids),
+    Fields: name, insurance, location, contactInfo, doctors (Doctor ids),
             visitStats (VisitStats ids)
     Why: everything the agent needs to match a patient with a doctor.
 
@@ -85,6 +85,7 @@ const doctorSchema = new Schema({
 const contactInfoSchema = new Schema({ phone: String, email: String }, { _id: false });
 
 const patientSchema = new Schema({
+  name: { type: String, required: true },
   insurance: { type: String, required: true },
   location: { type: String, required: true },
   contactInfo: contactInfoSchema,

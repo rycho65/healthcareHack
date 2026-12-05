@@ -1,0 +1,31 @@
+<h1>Patients</h1>
+<p>Use fake data only.</p>
+
+<form method="post" action="/patients">
+  <p><label>Name <input name="name" required></label></p>
+  <p><label>Insurance <input name="insurance" required></label></p>
+  <p><label>Location <input name="location" required></label></p>
+  <p><label>Phone <input name="phone" type="tel"></label></p>
+  <p><label>Email <input name="email" type="email"></label></p>
+  <p>
+    <label>Doctors (Ctrl+click for several)<br>
+      <select name="doctors" multiple>
+        {{#each doctors}}<option value="{{_id}}">{{name}} ({{specialty}})</option>{{/each}}
+      </select>
+    </label>
+  </p>
+  <button>Save patient</button>
+</form>
+
+<h2>Saved</h2>
+<ul>
+  {{#each patients}}
+    <li>
+      <b>{{name}}</b>, {{insurance}}, {{location}}.
+      Phone: {{contactInfo.phone}}. Email: {{contactInfo.email}}.
+      Doctors: {{#each doctors}}{{name}}; {{/each}}
+    </li>
+  {{else}}
+    <li>None yet.</li>
+  {{/each}}
+</ul>
