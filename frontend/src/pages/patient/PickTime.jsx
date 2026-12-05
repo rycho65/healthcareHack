@@ -97,6 +97,7 @@ export default function PickTime() {
         <div className="mt-[18px] flex min-h-0 flex-1 flex-col">
           <h2 className="mb-1 text-center text-lead font-semibold">Pick a time that works for you</h2>
           {days.length === 0 && <p className="py-6 text-center text-muted">No open times right now. Please check back soon.</p>}
+          {days.length > 0 && doctor.madeUpHours && <p className="mb-1 text-center text-small text-muted">Demo times, not the doctor's real calendar.</p>}
           <div className="min-h-0 overflow-y-auto">
             {days.map((d) => (
               <div key={d.key} className="flex items-center gap-3 border-t border-[#dcdfe4] py-2">

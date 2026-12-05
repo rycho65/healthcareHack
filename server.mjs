@@ -43,7 +43,8 @@ import mongoose from "mongoose";
 // .handlebars files (HTML with {{placeholders}}).
 import { engine } from "express-handlebars";
 import { Doctor, Patient, VisitStats, Message, Appointment, connectToDatabase } from "./db.mjs";
-import { getOpenSlots, formatSlot, SlotTakenError } from "./calendar.mjs";
+import { getOpenSlots, formatSlot, usesGoogleCalendar, SlotTakenError } from "./calendar.mjs";
+import { describeOfficeHours } from "./officeHours.mjs";
 import { api } from "./api.mjs";
 import {
   requestAppointmentFor,
@@ -206,6 +207,9 @@ app.post("/messages", async (req, res) => {
 // The flow is described in appointments.mjs. In short: pick a doctor, pick
 // one of their open times, send the request; the doctor answers through the
 // links in the PENDING event on their calendar.
+// A doctor with no Google Calendar linked can be booked too: their open times
+// come from the made-up office hours in officeHours.mjs, and the doctor's
+// links are shown in the list of requests on the page.
 
 // Link an existing doctor (for example one loaded by npm run seed) to their
 // Google Calendar, so their open times can be looked up.
@@ -221,9 +225,15 @@ app.get("/appointments", async (req, res) => {
     Appointment.find().sort({ createdAt: -1 }).populate("patient").populate("doctor").lean(),
   ]);
 
-  const bookableDoctors = allDoctors
-    .filter((doctor) => doctor.calendarId)
-    .map((doctor) => ({ ...doctor, selected: String(doctor._id) === req.query.doctorId }));
+  // Every doctor can be booked. timesFrom says where their open times come
+  // from, so that made-up office hours are never mistaken for real ones.
+  const bookableDoctors = allDoctors.map((doctor) => ({
+    ...doctor,
+    selected: String(doctor._id) === req.query.doctorId,
+    timesFrom: usesGoogleCalendar(doctor)
+      ? "their Google Calendar"
+      : `made-up office hours for the demo: ${describeOfficeHours(doctor)}`,
+  }));
   const chosenDoctor = bookableDoctors.find((doctor) => doctor.selected);
 
   // Each slot travels through the form as "start|end" in ISO format.

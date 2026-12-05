@@ -5,7 +5,9 @@ The referral flow behind the front-end demo:
 
     Doctor A refers a patient to Doctor B       createReferral()
       -> the patient opens their link            referralForPatient()
-      -> and picks one of Doctor B's open times  pickTime()  (PENDING hold on B's calendar)
+      -> and picks one of Doctor B's open times  pickTime()  (PENDING hold on B's calendar;
+                                                 with made-up office hours the
+                                                 Appointment itself is the hold)
     Doctor B sees the patient in Incoming        incomingFor()
       -> approves the time                       approve()          (event confirmed)
       -> or asks the patient for another one     offerAnotherTime() (hold removed)
@@ -22,13 +24,15 @@ FUNCTION DICTIONARY
 -------------------
 searchDoctors({ from, specialty, insurance, maxMiles, exclude })
     Purpose: doctors of a specialty (and taking `insurance`, if given),
-             nearest to `from` (an address) first; doctors whose calendar is
-             linked come before the rest.
+             nearest to `from` (an address) first; the demo doctors and
+             doctors whose calendar is linked come before the rest.
     Returns: a Promise of Doctor objects plus distanceMiles (null if unknown)
     Throws ReferralError if `from` cannot be found on the map.
 
 openSlotsFor(doctor, options)
-    Purpose: the doctor's open appointment times, or [] without a calendar.
+    Purpose: the doctor's open appointment times: from their Google
+             Calendar when one is linked, otherwise from the made-up office
+             hours in officeHours.mjs (see calendar.mjs).
 
 createReferral({ referringDoctor, doctorId, patient, reason, timeline })
     Purpose: save a referral. patient is { name, phone, insurance, location };
@@ -125,12 +129,19 @@ export async function searchDoctors({ from, specialty, insurance, maxMiles = nul
 
   return ranked
     .filter((d) => maxMiles == null || (d.distanceMiles != null && d.distanceMiles <= maxMiles))
-    // Bookable doctors (calendar linked) first, then nearest first.
-    .sort((a, b) => Number(!!b.calendarId) - Number(!!a.calendarId) || (a.distanceMiles ?? Infinity) - (b.distanceMiles ?? Infinity));
+    // Doctors who can answer in the app (the demo doctors, or a linked
+    // calendar) first, then nearest first. Every doctor has open times now
+    // (made-up office hours), so "has a calendar" alone no longer puts the
+    // demo's Doctor B at the top.
+    .sort((a, b) => Number(answersInApp(b)) - Number(answersInApp(a)) || (a.distanceMiles ?? Infinity) - (b.distanceMiles ?? Infinity));
 }
 
+const answersInApp = (doctor) => Boolean(doctor.demoLabel || doctor.calendarId);
+
 export async function openSlotsFor(doctor, options = {}) {
-  return doctor.calendarId ? getOpenSlots(doctor, { ...SLOT_OPTIONS, ...options }) : [];
+  // getOpenSlots falls back to the made-up office hours in officeHours.mjs
+  // for a doctor with no Google Calendar, so every doctor has open times.
+  return getOpenSlots(doctor, { ...SLOT_OPTIONS, ...options });
 }
 
 // ---- Status ---------------------------------------------------------------

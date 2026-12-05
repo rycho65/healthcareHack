@@ -25,7 +25,9 @@ function Face({ doctor, size }) {
   return doctor.portrait ? <Avatar src={doctor.portrait} size={size} /> : <Initials text={initials(doctor.name)} size={size} />;
 }
 
-// The doctor's real open times from their Google Calendar, a few days' worth.
+// The doctor's open times, a few days' worth. They come from the doctor's
+// Google Calendar, or (doctor.madeUpHours) from the made-up office hours the
+// back end keeps for the demo, which this says underneath.
 function OpenTimes({ doctor }) {
   const [slots, setSlots] = useState(null); // null while loading
 
@@ -37,22 +39,22 @@ function OpenTimes({ doctor }) {
     return () => controller.abort();
   }, [doctor.id]);
 
-  if (!doctor.hasCalendar) {
-    return <p className="mt-2 text-small text-accent-ink">{doctor.name}'s calendar is not linked, so the patient cannot pick a time online yet.</p>;
-  }
   if (slots === null) return <p className="mt-2 text-small text-muted">Checking {doctor.name}'s calendar...</p>;
   const days = groupByDay(slots, doctor.timezone).slice(0, 5);
   if (days.length === 0) return <p className="mt-2 text-small text-muted">No open times in the next two weeks.</p>;
   return (
-    <div className="mt-2 grid grid-cols-5 gap-2 text-center">
-      {days.map((d) => (
-        <div key={d.key}>
-          <div className="border-b border-line pb-1 text-small font-semibold">{d.dow} {d.date}</div>
-          {d.slots.slice(0, 6).map((t) => <div key={t.start} className="mt-1 text-small">{t.time}</div>)}
-          {d.slots.length > 6 && <div className="mt-1 text-small text-faint">+{d.slots.length - 6} more</div>}
-        </div>
-      ))}
-    </div>
+    <>
+      <div className="mt-2 grid grid-cols-5 gap-2 text-center">
+        {days.map((d) => (
+          <div key={d.key}>
+            <div className="border-b border-line pb-1 text-small font-semibold">{d.dow} {d.date}</div>
+            {d.slots.slice(0, 6).map((t) => <div key={t.start} className="mt-1 text-small">{t.time}</div>)}
+            {d.slots.length > 6 && <div className="mt-1 text-small text-faint">+{d.slots.length - 6} more</div>}
+          </div>
+        ))}
+      </div>
+      {doctor.madeUpHours && <p className="mt-3 text-small text-muted">Office hours {doctor.officeHours}. Demo schedule, not the doctor's real calendar.</p>}
+    </>
   );
 }
 
@@ -246,7 +248,7 @@ export default function Refer() {
         {!error && result && (
           <>
             <div className="label mt-4">
-              Showing {result.doctors.length} of {result.total}, distances from {address || 'your clinic'}. Doctors you can book online come first.
+              Showing {result.doctors.length} of {result.total}, distances from {address || 'your clinic'}. Doctors who use Relay come first.
             </div>
             <ul className="sheet mt-2 w-full max-w-[860px]">
               {result.doctors.map((d) => (
@@ -261,7 +263,7 @@ export default function Refer() {
                       {d.distanceMiles != null && <span className="block font-semibold">{d.distanceMiles} mi</span>}
                       {d.nextOpening
                         ? <span className="label block text-brand">Next opening {slotLabel(d.nextOpening.start, d.timezone)}</span>
-                        : <span className="label block">{d.hasCalendar ? 'No openings soon' : 'Calendar not linked'}</span>}
+                        : <span className="label block">No openings soon</span>}
                     </span>
                   </button>
                 </li>

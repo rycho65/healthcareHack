@@ -1,6 +1,7 @@
 <h1>Appointments</h1>
 
 <h2>1. Link a doctor's Google Calendar</h2>
+<p>Optional. A doctor without a linked calendar uses made-up office hours for the demo (officeHours.mjs).</p>
 <p>The calendar must be shared with the service account ("Make changes to events").</p>
 <form method="post" action="/doctors/calendar">
   <p>
@@ -20,7 +21,7 @@
   <label>Doctor
     <select name="doctorId">
       {{#each bookableDoctors}}<option value="{{_id}}" {{#if selected}}selected{{/if}}>{{name}} ({{specialty}})</option>
-      {{else}}<option disabled>No doctor has a calendar linked yet</option>{{/each}}
+      {{else}}<option disabled>Add a doctor first</option>{{/each}}
     </select>
   </label>
   <button>Show open times</button>
@@ -37,7 +38,7 @@
         </select>
       </label>
     </p>
-    <p>Open times for {{chosenDoctor.name}}:</p>
+    <p>Open times for {{chosenDoctor.name}} (from {{chosenDoctor.timesFrom}}):</p>
     {{#each slots}}
       <p><label><input type="radio" name="slot" value="{{value}}" required {{#if @first}}checked{{/if}}> {{label}}</label></p>
     {{else}}

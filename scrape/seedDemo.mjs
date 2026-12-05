@@ -69,7 +69,7 @@ const PATIENTS = [
 ];
 
 if (!process.env.GOOGLE_TEST_CALENDAR_ID) {
-  console.warn("GOOGLE_TEST_CALENDAR_ID is not set, so Doctor B gets no calendar.");
+  console.warn("GOOGLE_TEST_CALENDAR_ID is not set, so Doctor B uses made-up office hours (officeHours.mjs).");
 }
 
 await connectToDatabase();

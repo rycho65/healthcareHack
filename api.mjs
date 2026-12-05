@@ -23,7 +23,8 @@ GET  /api/specialties                  every specialty on file
 GET  /api/doctors                      doctors to refer to: bookable first, then
        ?specialty= &insurance=         nearest to `address` (default: my clinic),
        &address= &maxMiles=            each with its nextOpening -> { total, doctors }
-GET  /api/doctors/:id/slots            a doctor's open times ([] if no calendar)
+GET  /api/doctors/:id/slots            a doctor's open times (from made-up office
+                                       hours if no Google Calendar is linked)
 GET  /api/patients                     the signed-in doctor's patients
 POST /api/referrals                    { doctorId, name, phone, insurance,
                                          location, reason, timeline }
@@ -54,7 +55,10 @@ requireDoctor(req, res, next)
 publicDoctor(doctor)
     Purpose: the fields of a Doctor record the front end needs.
     Returns: { id, label, name, specialty, clinic, location, portrait,
-               insurance, timezone, hasCalendar }
+               insurance, timezone, hasCalendar, madeUpHours, officeHours }
+             madeUpHours is true when the doctor's open times come from
+             officeHours.mjs and not from a real calendar; officeHours is
+             then text such as "Mon to Fri, 9 AM to 5 PM" (otherwise null).
 
 doctorReferral(referral) / patientReferral(referral, openSlots)
     Purpose: what each side of a referral may see. The patient's view leaves
@@ -79,6 +83,8 @@ import {
   searchDoctors,
   textPatientLink,
 } from "./referrals.mjs";
+import { usesGoogleCalendar } from "./calendar.mjs";
+import { describeOfficeHours } from "./officeHours.mjs";
 
 // The standard insurance names every Doctor.insurance entry uses.
 const insurances = JSON.parse(await readFile(new URL("./data/insurances.json", import.meta.url), "utf8"));
@@ -95,6 +101,9 @@ export const api = express.Router();
 api.use(express.json());
 
 export function publicDoctor(doctor) {
+  // False means the doctor's open times are the made-up office hours in
+  // officeHours.mjs. The front end says so wherever it shows those times.
+  const fromGoogle = usesGoogleCalendar(doctor);
   return {
     id: String(doctor._id),
     label: doctor.demoLabel,
@@ -105,7 +114,9 @@ export function publicDoctor(doctor) {
     portrait: doctor.portrait,
     insurance: doctor.insurance ?? [],
     timezone: doctor.timezone || "America/New_York",
-    hasCalendar: !!doctor.calendarId,
+    hasCalendar: fromGoogle,
+    madeUpHours: !fromGoogle,
+    officeHours: fromGoogle ? null : describeOfficeHours(doctor),
   };
 }
 
@@ -196,11 +207,11 @@ api.get("/doctors", requireDoctor, async (req, res) => {
     maxMiles,
     exclude: [req.doctor._id],
   });
-  // Only doctors with a linked calendar have openings to show; look up just
-  // the first one for each.
+  // Every doctor has openings (Google Calendar or made-up office hours);
+  // look up just the first one for each.
   const list = await Promise.all(
     doctors.slice(0, MAX_RESULTS).map(async (d) => {
-      const [next] = d.calendarId ? await openSlotsFor(d, { limit: 1 }) : [];
+      const [next] = await openSlotsFor(d, { limit: 1 });
       return {
         ...publicDoctor(d),
         institution: d.institution,

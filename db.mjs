@@ -115,7 +115,8 @@ const doctorSchema = new Schema({
   network: [pointerTo("Doctor")],
   // The doctor's Google Calendar ID, e.g. "...@group.calendar.google.com".
   // The calendar must be shared with the service account. Empty means the
-  // doctor's availability cannot be looked up yet.
+  // doctor's open times come from the made-up office hours in
+  // officeHours.mjs (for the demo).
   calendarId: String,
   // IANA time zone name. Office hours in calendar.mjs are read in this zone.
   timezone: { type: String, default: "America/New_York" },

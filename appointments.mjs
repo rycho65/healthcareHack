@@ -3,6 +3,8 @@ FILE DESCRIPTION
 ----------------
 The appointment request flow: a patient picks a time, the doctor confirms or
 declines it, and the database and the doctor's Google Calendar stay in step.
+(A doctor on made-up office hours has no Google Calendar; for them the
+Appointment record alone holds the time. See calendar.mjs.)
 
     patient picks a slot
       -> requestAppointmentFor()   Appointment "requested" + PENDING hold on calendar
@@ -73,7 +75,8 @@ export async function requestAppointmentFor({ patientId, doctorId, slot }) {
   const [patient, doctor] = await Promise.all([Patient.findById(patientId), Doctor.findById(doctorId)]);
   if (!patient) throw new Error("Patient not found.");
   if (!doctor) throw new Error("Doctor not found.");
-  if (!doctor.calendarId) throw new Error(`Doctor ${doctor.name} has no calendarId.`);
+  // A doctor without a linked Google Calendar is fine: calendar.mjs then
+  // uses their made-up office hours (officeHours.mjs) and skips Google.
 
   // The record is built first because the links need its id, but it is only
   // saved once the calendar hold exists, so a failure leaves nothing behind.
@@ -87,7 +90,8 @@ export async function requestAppointmentFor({ patientId, doctorId, slot }) {
   });
 
   const event = await requestAppointment(doctor, slot, responseLinks(appointment));
-  appointment.googleEventId = event.id;
+  // Empty for a doctor on made-up office hours, who has no Google event.
+  appointment.googleEventId = event.id ?? undefined;
 
   try {
     await appointment.save();
