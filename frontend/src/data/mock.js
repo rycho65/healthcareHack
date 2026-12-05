@@ -130,30 +130,12 @@ export const PATIENTS = [
   },
 ];
 
-// Referrals already under way, shown on the home screen.
-export const IN_MOTION = [
-  {
-    patient: 'Omar Haddad', doctorId: 'okoye', doctorName: 'Dr Imani Okoye',
-    line: 'Endocrinology, 1.8 mi from Omar',
-    status: 'Omar picked Mon 2:20 PM. Waiting on Dr Okoye.', tone: 'waiting',
-  },
-  {
-    patient: 'June Castellanos', doctorId: 'lindqvist', doctorName: 'Dr Hana Lindqvist',
-    line: 'Dermatology, 3.2 mi from June',
-    status: 'Booked for Wed Dec 9, 10:00 AM', tone: 'booked',
-  },
-  {
-    patient: 'Wen Zhao', doctorId: 'reyes', doctorName: 'Dr Tomás Reyes',
-    line: 'Orthopedics, 0.9 mi from Wen',
-    status: 'Seen Dec 2. Notes and feedback are back.', tone: 'done',
-  },
+// Mock feedback sent back by patients.
+export const FEEDBACK = [
+  { id: 'f1', patient: 'Wen Zhao', doctorId: 'reyes', date: 'Dec 2', rating: 5, comment: 'On time, and the plan finally made sense.' },
+  { id: 'f2', patient: 'June Castellanos', doctorId: 'lindqvist', date: 'Nov 24', rating: 4, comment: 'Short wait. Everything was explained clearly.' },
+  { id: 'f3', patient: 'Omar Haddad', doctorId: 'okoye', date: 'Nov 18', rating: 4.5, comment: 'Easy to book and the office was friendly.' },
 ];
-
-export const LATEST_FEEDBACK = {
-  quote: 'On time, and the plan finally made sense.',
-  from: 'Wen Zhao on Dr Reyes',
-  rating: 5,
-};
 
 export const TIMELINES = ['Within 1 week', 'Within 2 weeks', 'Within a month', 'None needed'];
 

@@ -106,33 +106,6 @@ export function searchSpecialists(need, patient, schedules = {}) {
   return results;
 }
 
-export function sortSpecialists(list, by) {
-  const copy = [...list];
-  if (by === 'closest') return copy.sort((a, b) => a.miles - b.miles);
-  if (by === 'soonest') return copy.sort((a, b) => a.first.daysOut - b.first.daysOut || b.fit - a.fit);
-  return copy.sort((a, b) => b.fit - a.fit);
-}
-
-// The narrowing strip under the form. The first three counts stand in for a
-// directory query (MOCK: simple ratios); the last is the real length of the list.
-export function funnel(need, patient, matchCount) {
-  const all = getSpecialty(need.specialty).onFile;
-  const takesPlan = need.inNetworkOnly ? Math.round(all * 0.6) : all;
-  const ratio = need.maxMiles == null ? 1 : need.maxMiles <= 2 ? 0.22 : need.maxMiles <= 5 ? 0.45 : 0.8;
-  const near = Math.max(matchCount, need.maxMiles == null ? takesPlan : Math.round(takesPlan * ratio * (need.origin === 'clinic' ? 0.9 : 1)));
-  return { all, takesPlan, near, open: matchCount };
-}
-
-// One line that sums up the search, shown above the ranked list.
-export function needSummary(need, patient) {
-  const within = need.withinDays <= 7 ? 'within 1 week' : need.withinDays <= 14 ? 'within 2 weeks' : 'within a month';
-  const from = need.origin === 'clinic' ? 'your clinic' : 'home';
-  const far = need.maxMiles == null ? 'any distance' : need.maxMiles + ' miles from ' + from;
-  const parts = [need.specialty, within, far];
-  if (need.inNetworkOnly && patient?.plan?.trim()) parts.push(patient.plan.trim());
-  return parts.join(', ');
-}
-
 // The text message that carries the link to the patient.
 export function referralText(patient, doctor, cover) {
   const who = person(patient).first || 'there';
