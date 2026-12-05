@@ -1,48 +1,37 @@
-import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
 import Page from '../components/Page.jsx';
 import AppHeader from '../components/Headers.jsx';
-import { TODAY } from '../data/mock.js';
+import HomePage from './HomePage.jsx';
+import { apiGet } from '../lib/api.js';
 import { useSession } from '../state/session.jsx';
 
-const CHOICES = [
-  {
-    to: '/refer',
-    title: 'Refer a patient',
-    text: 'Find a specialist who takes their plan, then text them a link to pick a time.',
-  },
-  {
-    to: '/incoming',
-    title: 'Incoming patients',
-    text: 'See patients referred to you and approve the times they picked.',
-  },
-];
+// How often the count of waiting patients is checked, the same as the
+// Incoming patients page.
+const REFRESH_MS = 5000;
 
-// The home page: a way into each of the other two pages, which the header
-// menu also links to.
+// The home page: a greeting and a way into each of the other two pages, which
+// the header menu also links to. The page itself is HomePage.jsx + HomePage.css.
 export default function Home() {
   const { doctor } = useSession();
+  // Patients referred to this doctor who picked a time and wait on an answer:
+  // the ones the Incoming patients page lists as "Waiting on you".
+  const [waiting, setWaiting] = useState(0);
+
+  useEffect(() => {
+    let stopped = false;
+    const load = () =>
+      apiGet('/incoming').then(
+        (list) => { if (!stopped) setWaiting(list.filter((r) => r.status === 'picked').length); },
+        () => {}, // the home page still works when the count cannot be read
+      );
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [doctor.id]);
+
   return (
     <Page header={<AppHeader />}>
-      <main className="flex flex-1 flex-col items-center px-6 pt-10 pb-12 text-center md:px-12">
-        <div className="label">{TODAY.label}</div>
-        <h1 className="wide mt-1.5 mb-10 text-h1 leading-[1.1] font-book text-balance md:text-display">
-          Good evening, {doctor.name}.
-        </h1>
-
-        <div className="grid w-full max-w-[880px] gap-6 sm:grid-cols-2">
-          {CHOICES.map((c) => (
-            <Link
-              key={c.to}
-              to={c.to}
-              className="sheet group flex flex-col items-center px-8 py-10 text-ink hover:text-ink hover:shadow-[0_0_0_2px_var(--color-brand)]"
-            >
-              <span className="wide text-h2 leading-[1.15] font-demi group-hover:text-brand">{c.title}</span>
-              <span className="mt-3 mb-6 text-muted text-balance">{c.text}</span>
-              <span className="btn-primary mt-auto">{c.title}</span>
-            </Link>
-          ))}
-        </div>
-      </main>
+      <HomePage doctor={doctor} waiting={waiting} referTo="/refer" incomingTo="/incoming" />
     </Page>
   );
 }
