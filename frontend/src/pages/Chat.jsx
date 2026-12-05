@@ -7,7 +7,7 @@ import { useSession } from '../state/session.jsx';
 
 const EXAMPLES = [
   'Find me a cardiologist in Manhattan who accepts Aetna.',
-  'My patient needs a dermatologist in Brooklyn within two weeks.',
+  'My patient needs a dermatologist in Manhattan within two weeks.',
   'Did any of my patients book a time yet?',
 ];
 
