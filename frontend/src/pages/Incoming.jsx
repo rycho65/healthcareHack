@@ -7,19 +7,19 @@ import ApproveView from '../components/referral/ApproveView.jsx';
 import { REFERRER } from '../data/mock.js';
 import { useReferral } from '../state/flow.jsx';
 
-// "Incoming patients", the specialist's side: patients referred to them.
-// Opening one shows a pop-up to approve the time the patient picked.
+// "Incoming patients", the specialist's side. A patient only shows up here
+// once they have picked an appointment time; referrals still waiting on the
+// patient stay off the list. Opening one shows a pop-up to approve the time.
 export default function Incoming() {
   const { flow, patient, who, doctor, slotText, stage } = useReferral();
   const [open, setOpen] = useState(false);
 
-  // The demo runs one referral; it arrives here once it has been sent.
-  const sent = stage !== 'draft';
-  const status = stage === 'approved'
+  const approved = stage === 'approved';
+  // Checked on the stage, so the demo's stand-in patient never shows up here.
+  const scheduled = stage === 'picked' || approved;
+  const status = approved
     ? { text: 'Booked for ' + slotText, className: 'text-brand' }
-    : stage === 'picked'
-      ? { text: 'Asked for ' + slotText + '. Waiting on you.', className: 'font-semibold text-accent-ink' }
-      : { text: who.first + ' is picking a time', className: 'text-muted' };
+    : { text: 'Asked for ' + slotText + '. Waiting on you.', className: 'font-semibold text-accent-ink' };
 
   return (
     <Page header={<AppHeader user={{ name: doctor.name, role: doctor.specialty, portrait: doctor.portrait }} />}>
@@ -30,8 +30,8 @@ export default function Incoming() {
         </div>
 
         <div className="sheet mt-6 w-full max-w-[1100px] overflow-hidden">
-          <div className="label px-6 py-3">{sent ? '1 referral' : 'No referrals yet'}</div>
-          {sent ? (
+          <div className="label px-6 py-3">{scheduled ? '1 patient with a time picked' : 'No patients yet'}</div>
+          {scheduled ? (
             <button
               type="button"
               onClick={() => setOpen(true)}
@@ -42,20 +42,22 @@ export default function Incoming() {
                 <span className="block font-semibold">{who.name}</span>
                 <span className="label block">from {REFERRER.name}, {REFERRER.clinic}</span>
               </span>
-              <span className="label hidden sm:block">{flow.need.reason || 'No reason given'}{patient.plan ? ', ' + patient.plan : ''}</span>
+              <span className="label hidden sm:block">{flow.note || flow.need.reason || 'No reason given'}{patient.plan ? ', ' + patient.plan : ''}</span>
               <span className={'text-right text-small ' + status.className}>{status.text}</span>
             </button>
           ) : (
             <p className="border-t border-line-soft px-6 py-10 text-center text-muted">
-              Patients referred to you show up here. Send one from Refer a patient to try it.
+              Patients referred to you show up here once they pick an appointment time.
             </p>
           )}
         </div>
       </main>
 
-      <Modal open={open} onClose={() => setOpen(false)} label="Incoming referral" title={who.name} width="max-w-[1000px]">
-        <ApproveView onClose={() => setOpen(false)} />
-      </Modal>
+      {open && scheduled && (
+        <Modal title={'Incoming referral: ' + who.name} onClose={() => setOpen(false)} width="max-w-[1000px]">
+          <ApproveView onClose={() => setOpen(false)} />
+        </Modal>
+      )}
     </Page>
   );
 }

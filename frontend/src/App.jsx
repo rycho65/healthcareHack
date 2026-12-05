@@ -5,15 +5,13 @@ import Incoming from './pages/Incoming.jsx';
 import PickTime from './pages/patient/PickTime.jsx';
 import Feedback from './pages/patient/Feedback.jsx';
 
-// Three pages, reachable from the header menu:
+// Three doctor pages, linked from the top bar:
 //   /           home, with a button to each of the other two
-//   /refer      the referring doctor: referrals sent, New referral pop-up
-//   /incoming   the specialist: patients referred to them, approve pop-up
+//   /refer      filter nearby doctors, refer a patient in a pop-up
+//   /incoming   patients who picked a time, approve in a pop-up
 //
-// Two phone-sized pages sit outside the menu. Patients open them from the
-// links in their texts.
-//   /patient/pick       pick an appointment time
-//   /patient/feedback   say how the visit went
+// The /patient pages are phone sized, are not linked from the top bar, and
+// will be sent to the patient as a link.
 export default function App() {
   return (
     <Routes>
@@ -21,7 +19,7 @@ export default function App() {
       <Route path="/refer" element={<Refer />} />
       <Route path="/incoming" element={<Incoming />} />
 
-      <Route path="/patient/pick" element={<PickTime />} />
+      <Route path="/patient" element={<PickTime />} />
       <Route path="/patient/feedback" element={<Feedback />} />
 
       <Route path="*" element={<Navigate to="/" replace />} />

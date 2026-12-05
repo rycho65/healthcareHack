@@ -96,9 +96,6 @@ export default function PickTime() {
           <button type="button" className="link mt-auto h-12" onClick={() => { setSel(null); update({ stage: 'sent', slot: null }); }}>
             Pick a different time
           </button>
-          <Link to="/incoming" className="label flex h-9 items-center underline">
-            Demo: open {doctor.name}'s screen to approve
-          </Link>
         </div>
       )}
 

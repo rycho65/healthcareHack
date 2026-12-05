@@ -1,134 +1,176 @@
 import { useState } from 'react';
 import Page from '../components/Page.jsx';
-import AppHeader from '../components/Headers.jsx';
-import Avatar, { Initials } from '../components/Avatar.jsx';
+import Header from '../components/Headers.jsx';
+import Avatar from '../components/Avatar.jsx';
+import Choice from '../components/Choice.jsx';
 import Modal from '../components/Modal.jsx';
-import PatientStep from '../components/referral/PatientStep.jsx';
-import SpecialistsStep from '../components/referral/SpecialistsStep.jsx';
-import SpecialistDetailStep from '../components/referral/SpecialistDetailStep.jsx';
-import ReviewStep from '../components/referral/ReviewStep.jsx';
-import StatusView from '../components/referral/StatusView.jsx';
-import { IN_MOTION } from '../data/mock.js';
-import { getDoctor, person } from '../lib/referral.js';
-import { useReferral } from '../state/flow.jsx';
+import { DAYS, PATIENTS, SPECIALTIES, TIMELINES } from '../data/mock.js';
+import { coverage, searchSpecialists } from '../lib/referral.js';
+import { BLANK_PATIENT, useFlow } from '../state/flow.jsx';
 
-const STEPS = ['Patient', 'Specialist', 'Review and send'];
-const TONE = { waiting: 'text-accent-ink', booked: 'text-brand', done: 'text-ink' };
+const DISTANCES = [
+  { value: 2, label: '2 miles' },
+  { value: 5, label: '5 miles' },
+  { value: 10, label: '10 miles' },
+  { value: null, label: 'Any distance' },
+];
 
-// The step list shown in the New referral pop-up's top bar.
-function StepList({ step }) {
+function Field({ label, value, onChange, type = 'text' }) {
   return (
-    <ol className="hidden gap-x-7 md:flex">
-      {STEPS.map((label, i) => {
-        const n = i + 1;
-        return (
-          <li key={label} aria-current={n === step ? 'step' : undefined} className={n === step ? 'font-semibold' : 'text-muted'}>
-            <span className={'mr-1.5 ' + (n === step ? 'text-brand' : '')}>{n}</span>
-            {label}
-          </li>
-        );
-      })}
-    </ol>
+    <label className="mt-3 block">
+      <span className="label">{label}</span>
+      <input className="field" type={type} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" />
+    </label>
   );
 }
 
-// One row of the referrals list. `onOpen` makes the row clickable.
-function Row({ initials, patient, doctor, line, status, tone, onOpen }) {
-  const body = (
-    <>
-      <Initials text={initials} />
-      <span className="min-w-0 text-left">
-        <span className="block font-semibold">{patient}</span>
-        <span className="label block">to {doctor.name}</span>
-      </span>
-      <Avatar src={doctor.portrait} alt="" size={40} className="hidden sm:block" />
-      <span className="label hidden text-left sm:block">{line}</span>
-      <span className={'text-right text-small font-medium ' + TONE[tone]}>{status}</span>
-    </>
-  );
-  const cols = 'grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-4 border-t border-line-soft px-6 py-3.5 sm:grid-cols-[auto_minmax(160px,1fr)_auto_minmax(160px,1fr)_minmax(180px,1.2fr)]';
-  return onOpen ? (
-    <button type="button" onClick={onOpen} className={cols + ' text-ink hover:bg-ground'}>{body}</button>
-  ) : (
-    <div className={cols}>{body}</div>
-  );
-}
+// Pop-up: the chosen doctor, then the referral form.
+function ReferForm({ doctor, onClose }) {
+  const { flow, update } = useFlow();
+  const [patient, setPatient] = useState(BLANK_PATIENT);
+  const [reason, setReason] = useState('');
+  const [timeline, setTimeline] = useState(1);
+  const [sent, setSent] = useState(false);
 
-// "Refer a patient": the referrals already sent, a New referral pop-up that
-// walks through the steps, and a status pop-up for the live referral.
-export default function Refer() {
-  const { flow, who, doctor, slotText, stage, start } = useReferral();
-  // null when closed; otherwise the step shown, and which specialist is open in step 2.
-  const [wizard, setWizard] = useState(null);
-  const [statusOpen, setStatusOpen] = useState(false);
+  const set = (key) => (value) => setPatient((p) => ({ ...p, [key]: value }));
+  const cover = coverage(doctor, patient.plan);
+  const ready = patient.name.trim() && patient.phone.trim();
 
-  const newReferral = () => {
-    start();
-    setWizard({ step: 1, detailId: null });
+  const choose = (p) => {
+    setPatient({ id: p.id, name: p.name, phone: p.phone, plan: p.plan, home: p.home });
+    setReason(p.note || p.reason || '');
   };
-  const go = (step, detailId = null) => setWizard({ step, detailId });
 
-  // The one referral the demo actually runs, once it has been sent.
-  const live = stage !== 'draft' && {
-    initials: who.initials,
-    patient: who.name,
-    doctor,
-    line: doctor.specialty + ', ' + doctor.distance[flow.need.origin] + ' mi',
-    status: stage === 'approved' ? 'Booked for ' + slotText : stage === 'picked' ? 'Picked ' + slotText + '. Waiting on ' + doctor.name + '.' : 'Text sent. ' + who.first + ' is picking a time.',
-    tone: stage === 'approved' ? 'booked' : 'waiting',
+  const send = (e) => {
+    e.preventDefault();
+    if (!ready) return;
+    // With a backend this is the call that creates the referral.
+    update({ patient, need: { ...flow.need, reason }, note: reason, doctorId: doctor.id, timeline, stage: 'sent', slot: null });
+    setSent(true);
   };
+
+  if (sent) {
+    return (
+      <Modal title="Referral sent" onClose={onClose}>
+        <p className="mt-5 text-center text-lead">{patient.name} was referred to {doctor.name}.</p>
+        <button type="button" className="btn-primary mx-auto mt-5 flex" onClick={onClose}>Done</button>
+      </Modal>
+    );
+  }
 
   return (
-    <Page header={<AppHeader />}>
-      <main className="flex w-full flex-col items-center px-6 pt-8 pb-10 md:px-12">
-        <div className="flex w-full max-w-[1100px] flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="label">Your referrals</div>
-            <h1 className="wide mt-1 text-h1 leading-[1.1] font-book">Refer a patient</h1>
-          </div>
-          <button type="button" className="btn-primary" onClick={newReferral}>New referral</button>
+    <Modal title={'Refer to ' + doctor.name} onClose={onClose}>
+      <div className="mt-4 flex items-center gap-4">
+        <Avatar src={doctor.portrait} size={64} />
+        <div>
+          <div className="font-semibold">{doctor.specialty} at {doctor.clinic}</div>
+          <div className="label">{doctor.address}, {doctor.miles} mi from your clinic</div>
+          <div className="label">Takes {doctor.insurance.join(', ')}</div>
         </div>
+      </div>
 
-        <div className="sheet mt-6 w-full max-w-[1100px] overflow-hidden">
-          <div className="label px-6 py-3">{(live ? 1 : 0) + IN_MOTION.length} in motion</div>
-          {live && <Row {...live} onOpen={() => setStatusOpen(true)} />}
-          {IN_MOTION.map((r) => (
-            <Row
-              key={r.patient}
-              initials={person({ name: r.patient }).initials}
-              patient={r.patient}
-              doctor={getDoctor(r.doctorId)}
-              line={r.line}
-              status={r.status}
-              tone={r.tone}
-            />
+      <h3 className="mt-4 font-semibold">Open times this week</h3>
+      <div className="mt-2 grid grid-cols-5 gap-2 text-center">
+        {DAYS.map((d, i) => (
+          <div key={d.date}>
+            <div className="border-b border-line pb-1 text-small font-semibold">{d.dow} {d.date}</div>
+            {doctor.schedule[i].map((t) => <div key={t} className="mt-1 text-small">{t}</div>)}
+            {doctor.schedule[i].length === 0 && <div className="mt-1 text-small text-faint">Full</div>}
+          </div>
+        ))}
+      </div>
+
+      <form onSubmit={send} className="mt-5 border-t border-line pt-3 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-4">
+          <span className="label">Your patients</span>
+          {PATIENTS.map((p) => (
+            <button key={p.id} type="button" className="h-9 font-medium text-ink hover:text-brand" onClick={() => choose(p)}>
+              {p.name}
+            </button>
           ))}
         </div>
-      </main>
-
-      <Modal
-        open={!!wizard}
-        onClose={() => setWizard(null)}
-        label="New referral"
-        title={wizard?.step === 1 ? 'Who is it for?' : wizard?.step === 2 ? 'Choose a specialist' : 'Check and send'}
-        aside={wizard && <StepList step={wizard.step} />}
-      >
-        {wizard?.step === 1 && <PatientStep onNext={() => go(2)} />}
-        {wizard?.step === 2 && !wizard.detailId && <SpecialistsStep onOpen={(id) => go(2, id)} onBack={() => go(1)} />}
-        {wizard?.step === 2 && wizard.detailId && (
-          <SpecialistDetailStep id={wizard.detailId} onBack={() => go(2)} onNext={() => go(3)} />
+        <Field label="Patient name" value={patient.name} onChange={set('name')} />
+        <Field label="Phone number" type="tel" value={patient.phone} onChange={set('phone')} />
+        <Field label="Insurance" value={patient.plan} onChange={set('plan')} />
+        {patient.plan.trim() && (
+          <div className={'mt-1 text-small font-semibold ' + (cover.status === 'in' ? 'text-brand' : 'text-accent-ink')}>
+            {cover.label}{cover.detail ? ', ' + cover.detail : ''}
+          </div>
         )}
-        {wizard?.step === 3 && (
-          <ReviewStep
-            onBack={() => go(2, flow.doctorId)}
-            onSent={() => { setWizard(null); setStatusOpen(true); }}
+        <Field label="Home address" value={patient.home} onChange={set('home')} />
+        <label className="mt-3 block">
+          <span className="label">Reason for referral</span>
+          <textarea
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className="mt-1 block w-full resize-none rounded border-0 bg-phone px-3 py-2"
           />
-        )}
-      </Modal>
+        </label>
+        <div className="label mt-3">Recommended timeline</div>
+        <Choice
+          label="Recommended timeline"
+          options={TIMELINES.map((label, value) => ({ value, label }))}
+          value={timeline}
+          onChange={setTimeline}
+        />
+        <button type="submit" className="btn-primary mt-4" disabled={!ready}>
+          {ready ? 'Send referral' : "Enter the patient's name and phone"}
+        </button>
+      </form>
+    </Modal>
+  );
+}
 
-      <Modal open={statusOpen} onClose={() => setStatusOpen(false)} label="Referral status" title={who.name + ' to ' + doctor.name}>
-        <StatusView onClose={() => setStatusOpen(false)} />
-      </Modal>
+// Filter nearby doctors by specialty and distance, then click one to refer.
+export default function Refer() {
+  const { flow, updateNeed } = useFlow();
+  const [selected, setSelected] = useState(null);
+
+  // Patient details are entered in the pop-up, so the list is not filtered by plan.
+  const search = { ...flow.need, origin: 'clinic', withinDays: 30, inNetworkOnly: false };
+  const list = searchSpecialists(search, BLANK_PATIENT, flow.schedules);
+
+  return (
+    <Page header={<Header />}>
+      <main className="flex w-full flex-col items-center px-6 pt-3 pb-6 text-center md:px-12">
+        <h1 className="wide mb-3 text-h1 leading-[1.1] font-book">Refer a patient</h1>
+        <Choice
+          label="Specialty"
+          size="lead"
+          options={SPECIALTIES.map((s) => ({ value: s.name, label: s.name }))}
+          value={flow.need.specialty}
+          onChange={(v) => updateNeed({ specialty: v })}
+        />
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-x-5">
+          <span className="label">No farther than</span>
+          <Choice label="No farther than" options={DISTANCES} value={flow.need.maxMiles} onChange={(v) => updateNeed({ maxMiles: v })} />
+        </div>
+
+        <ul className="sheet mt-5 w-full max-w-[860px]">
+          {list.map((d) => (
+            <li key={d.id} className="border-t border-line-soft first:border-t-0">
+              <button
+                type="button"
+                onClick={() => setSelected(d)}
+                className="flex w-full items-center gap-4 px-6 py-3 text-left text-ink hover:bg-[#f5f7fa]"
+              >
+                <Avatar src={d.portrait} size={48} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-lead font-semibold">{d.name}</span>
+                  <span className="label block truncate">{d.clinic}, {d.address}</span>
+                </span>
+                <span className="text-right">
+                  <span className="block font-semibold">{d.miles} mi</span>
+                  <span className="label block">Next opening {d.first.label}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {list.length === 0 && <li className="px-6 py-8 text-muted">No doctors match. Try a longer distance.</li>}
+        </ul>
+      </main>
+      {selected && <ReferForm doctor={selected} onClose={() => setSelected(null)} />}
     </Page>
   );
 }

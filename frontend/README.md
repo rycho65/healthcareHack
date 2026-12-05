@@ -20,41 +20,28 @@ npm run build    # production build in dist/
 npm run preview  # serve the production build
 ```
 
-## The flow, and where each step lives
+## Pages
 
-| Step | Who | Route | File |
-| --- | --- | --- | --- |
-| 1 Open app | Referring doctor | `/` | `src/pages/Home.jsx` |
-| 2 Enter basic patient info | Referring doctor | `/referral/patient` | `src/pages/PatientForm.jsx` |
-| 2 (other half) Link or enter a schedule | Specialist | `/specialist/schedule` | `src/pages/specialist/Schedule.jsx` |
-| 3 Ranked list of specialists | Referring doctor | `/referral/specialists` | `src/pages/Specialists.jsx` |
-| 4 Pick the specialist, see open times | Referring doctor | `/referral/specialists/:id` | `src/pages/SpecialistDetail.jsx` |
-| 4b Referral, filled in | Referring doctor | `/referral/review` | `src/pages/ReferralSheet.jsx` |
-| 5 Patient gets a text with a link | Patient | `/patient/texts` | `src/pages/patient/Texts.jsx` |
-| 6 Patient picks a time | Patient | `/patient/pick` | `src/pages/patient/PickTime.jsx` |
-| 7 Specialist approves the time | Specialist | `/specialist/referrals` | `src/pages/specialist/Approve.jsx` |
-| 8 Confirmation, calendar, reminder | Referring doctor | `/referral/status` | `src/pages/Status.jsx` |
-| After the visit: feedback | Patient | `/patient/feedback` | `src/pages/patient/Feedback.jsx` |
+| Route | Who | Screen | Pop-up | File (in `src/pages/`) |
+| --- | --- | --- | --- | --- |
+| `/` | Doctor | Home: a button to each page below | | `Home.jsx` |
+| `/refer` | Doctor | Filter nearby doctors | Doctor info and refer form | `Refer.jsx` |
+| `/incoming` | Doctor | Patients who picked a time | Approve, or offer another time | `Incoming.jsx` |
+| `/patient` | Patient | Pick a time | | `patient/PickTime.jsx` |
+| `/patient/feedback` | Patient | Rate the visit | | `patient/Feedback.jsx` |
 
-The doctor and specialist screens are laid out for a laptop. The patient
-screens are phone sized: full width on a phone, a centered phone frame on a
-larger screen.
+The top bar links Home, Refer a patient and Incoming patients. The patient
+pages are phone sized and are not linked from the top bar. They are
+meant to be sent to the patient as a link.
 
-## Demo script (about a minute)
+## Demo script
 
-1. On the home screen click **Prisha LLM** under "Seen today", or **New
-   referral** to type a patient in from scratch.
-2. Adjust what they need, then **Show the 6 cardiologists**.
-3. Click a row to see that specialist, then **Refer Prisha LLM to Dr RyanAlex**.
-4. Check the referral and click **Text the link to Prisha**.
-5. On the status screen, **Demo: open Prisha's phone**, tap a time, **Ask for** it.
-6. **Demo: open Dr RyanAlex's screen**, then **Approve**.
-7. Back on the status screen the referral is booked. **See the texts Prisha
-   gets** shows the whole thread, and the last link opens the feedback form.
+1. On `/refer`, pick a specialty, click a doctor, fill in the form and send.
+2. Open `/patient` in a second tab, tap a time and ask for it.
+3. Open `/incoming`, click the request and approve it.
 
-The referral in progress is saved in the browser, so you can also open the
-three roles in three tabs side by side (`/referral/status`, `/patient/pick`,
-`/specialist/referrals`) and watch each one update as the others act.
+The referral in progress is saved in the browser, so the tabs stay in step.
+Only one referral is held at a time.
 
 ## Project layout
 
@@ -62,40 +49,25 @@ three roles in three tabs side by side (`/referral/status`, `/patient/pick`,
 src/
   main.jsx, App.jsx        entry and routes
   index.css                Tailwind import, design tokens, a few shared classes
-  data/mock.js             ALL mock data: doctors, patients, the week, home screen rows
-  lib/referral.js          search, ranking, insurance cross-check, text wording
+  data/mock.js             all mock data: doctors, patients
+  lib/referral.js          search, ranking, insurance check, text message wording
   state/flow.jsx           the referral in progress (React context + localStorage)
-  components/              Logo, headers, Choice (underlined options), ReferralLine, Stars, ...
-  pages/                   one file per screen (see the table above)
+  components/              Modal (pop-up), Headers (top bar), Choice, Avatar, ...
+  pages/                   one file per page (see the table above)
 public/portraits/          illustrated stand-in portraits (SVG)
 ```
 
 ## Hooking up the backend
 
-The data shapes in `src/data/mock.js` follow the fields the backend is
-gathering:
-
-- doctor: id, specialty, location (clinic, address, distance), insurance, schedule
-- patient: id, insurance (plan), location (home), plus name and phone
-
-Three places to swap mock for real:
-
-1. **`src/lib/referral.js`**. `searchSpecialists(need, patient)` returns the
-   ranked list (it filters by specialty, distance, soonest opening and
-   insurance, then sorts by `fit`). Replace its body with a call to the
-   matching endpoint. `coverage(doctor, plan)` is the insurance cross-check.
-   `funnel()` has made-up ratios for the three directory counts; only the last
-   number is real.
-2. **`src/state/flow.jsx`**. `update()` is called at every step that would be
-   a write: sending the text (`stage: 'sent'`), the patient picking a time
-   (`stage: 'picked'`, `slot`), the specialist approving (`stage: 'approved'`)
-   and a specialist entering open times by hand (`schedules`). Today it writes
-   to localStorage.
-3. **`src/pages/patient/Feedback.jsx`**. `send()` has a comment where the
+1. **`src/lib/referral.js`**: `searchSpecialists()` returns the doctor list and
+   `coverage()` is the insurance check. Replace with API calls.
+2. **`src/state/flow.jsx`**: `update()` is called at every step that would be a
+   write: sending the referral, the patient picking a time and approval.
+3. **`src/pages/patient/Feedback.jsx`**: `send()` has a comment where the
    feedback POST goes.
 
-Distances are stored per doctor and do not change with the patient's address
-yet, and the calendar week is fixed to Dec 7 to 11.
+Distances are made-up numbers stored per doctor, and the calendar week is fixed
+to Dec 7 to 11.
 
 ## Styling
 

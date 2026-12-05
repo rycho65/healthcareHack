@@ -1,4 +1,3 @@
-import { Link } from 'react-router';
 import ReferralLine from '../ReferralLine.jsx';
 import { DAYS, REFERRAL_NO, REFERRER, TIMELINES } from '../../data/mock.js';
 import { useReferral } from '../../state/flow.jsx';
@@ -64,7 +63,6 @@ export default function ApproveView({ onClose }) {
               </button>
             </>
           )}
-          {!asked && !done && <Link className="btn-ghost" to="/patient/pick" target="_blank">Demo: open {who.first}'s phone to pick a time</Link>}
           {done && <button type="button" className="btn-ghost" onClick={onClose}>Close</button>}
         </div>
       </main>
