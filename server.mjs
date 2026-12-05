@@ -37,6 +37,8 @@ None here. All record types are in db.mjs.
 
 // express is a third-party web server framework.
 import express from "express";
+// Used here only to check that an id from a form has the right shape.
+import mongoose from "mongoose";
 // express-handlebars is a third-party package that lets Express render
 // .handlebars files (HTML with {{placeholders}}).
 import { engine } from "express-handlebars";
@@ -146,8 +148,12 @@ app.post("/patients", async (req, res) => {
 
 app.get("/visits", async (req, res) => {
   // Visits are reached through the patient that points to them.
-  const patients = await Patient.find().populate("visitStats").lean();
-  res.render("visit", { patients });
+  // The nested populate also swaps each visit's doctor id for the doctor's name.
+  const [patients, doctors] = await Promise.all([
+    Patient.find().populate({ path: "visitStats", populate: { path: "doctor", select: "name" } }).lean(),
+    Doctor.find().sort({ name: 1 }).select("name specialty").lean(),
+  ]);
+  res.render("visit", { patients, doctors });
 });
 
 app.post("/visits", async (req, res) => {
@@ -155,6 +161,12 @@ app.post("/visits", async (req, res) => {
   const patient = await Patient.findById(req.body.patientId);
   if (!patient) {
     return res.status(400).send("Pick an existing patient.");
+  }
+  // Every visit belongs to a doctor, so wait times can be averaged per doctor.
+  // isValidObjectId guards against a made-up id, which findById would throw on.
+  const doctor = mongoose.isValidObjectId(req.body.doctorId) && (await Doctor.findById(req.body.doctorId));
+  if (!doctor) {
+    return res.status(400).send("Pick an existing doctor.");
   }
 
   // Empty inputs arrive as "". "|| undefined" turns that into "not provided",
@@ -166,6 +178,8 @@ app.post("/visits", async (req, res) => {
     waitTimeMinutes: req.body.waitTimeMinutes || undefined,
     distanceMiles: req.body.distanceMiles || undefined,
     scheduledTime: req.body.scheduledTime || undefined,
+    doctor: doctor._id,
+    bookedAt: req.body.bookedAt || undefined,
   });
 
   // Add the pointer to the patient and write the change to the database.
