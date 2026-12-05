@@ -1,0 +1,132 @@
+/*
+FILE DESCRIPTION
+----------------
+The data model and database connection for the referral agent.
+
+1. Defines the shape of each record as a Mongoose "schema".
+2. Turns each schema into a "model", the object used to read and write one
+   MongoDB collection (for example Doctor.create(...) or Patient.find(...)).
+3. Exports the models and a function that connects to the database.
+
+Records point at each other by id instead of copying each other's data:
+
+    Doctor  --patients-->      Patient
+    Doctor  --network-->       Doctor
+    Patient --doctors-->       Doctor
+    Patient --visitStats-->    VisitStats
+    Message (stands alone for now)
+
+MongoDB gives every record a unique id automatically, in the field "_id"
+(also readable as ".id"), so no schema declares one.
+
+FUNCTION DICTIONARY
+-------------------
+connectToDatabase()
+    Purpose: open the connection to MongoDB. Call once when the server starts.
+    Parameters: none (reads the MONGODB_URI environment variable)
+    Returns: a Promise that finishes when the connection is ready
+    Side effects: opens network connections; throws if it cannot connect.
+
+SCHEMA DICTIONARY
+-----------------
+Doctor
+    Represents: one doctor who can send or receive referrals.
+    Fields: name, specialty, location, insurance (accepted plans),
+            patients (Patient ids), schedule, network (Doctor ids)
+    Why: everything the agent needs to decide whether to refer to this doctor.
+
+ContactInfo (nested inside Patient)
+    Represents: how to reach a patient.
+    Fields: phone, email
+    Why: the two are always read together, so they are stored inside Patient.
+
+Patient
+    Represents: one patient being referred.
+    Fields: insurance, location, contactInfo, doctors (Doctor ids),
+            visitStats (VisitStats ids)
+    Why: everything the agent needs to match a patient with a doctor.
+
+VisitStats
+    Represents: how one visit went.
+    Fields: time, success, waitTimeMinutes, distanceMiles, scheduledTime
+    Why: a patient collects many of these, so each is its own record and the
+         patient only holds pointers to them.
+
+Message
+    Represents: one message passed between doctors.
+    Fields: text
+    Why: its own collection so sender and receiver can be added later.
+*/
+
+// mongoose is a third-party library on top of the official MongoDB driver.
+// It checks that data matches a schema before saving it.
+import mongoose from "mongoose";
+
+const { Schema, model } = mongoose;
+
+// A "pointer" to another record: it stores only that record's id.
+// "ref" names the model the id belongs to, so that Mongoose's .populate() can
+// later swap the id for the full record.
+const pointerTo = (modelName) => ({ type: Schema.Types.ObjectId, ref: modelName });
+
+// Wrapping a type in [ ] means "a list of these". Lists start out empty.
+const doctorSchema = new Schema({
+  name: { type: String, required: true },
+  specialty: { type: String, required: true },
+  location: { type: String, required: true },
+  insurance: [String],
+  patients: [pointerTo("Patient")],
+  // Free-form text for now, e.g. "Mon-Fri 9am-5pm".
+  schedule: String,
+  network: [pointerTo("Doctor")],
+});
+
+// _id: false because this is part of a patient, not a record of its own.
+const contactInfoSchema = new Schema({ phone: String, email: String }, { _id: false });
+
+const patientSchema = new Schema({
+  insurance: { type: String, required: true },
+  location: { type: String, required: true },
+  contactInfo: contactInfoSchema,
+  doctors: [pointerTo("Doctor")],
+  visitStats: [pointerTo("VisitStats")],
+});
+
+const visitStatsSchema = new Schema({
+  // When the visit happened.
+  time: Date,
+  // Left empty until the outcome is known.
+  success: Boolean,
+  waitTimeMinutes: { type: Number, min: 0 },
+  distanceMiles: { type: Number, min: 0 },
+  // When the appointment was booked for.
+  scheduledTime: Date,
+});
+
+const messageSchema = new Schema(
+  { text: { type: String, required: true } },
+  // Mongoose adds and maintains createdAt / updatedAt, so messages can be ordered.
+  { timestamps: true },
+);
+
+// model(name, schema) creates the object that talks to one collection.
+// MongoDB names the collection after it: "Doctor" is stored in "doctors".
+export const Doctor = model("Doctor", doctorSchema);
+export const Patient = model("Patient", patientSchema);
+export const VisitStats = model("VisitStats", visitStatsSchema);
+export const Message = model("Message", messageSchema);
+
+// Purpose: connect this program to MongoDB.
+// Input: the MONGODB_URI environment variable (the secret connection string).
+// Output: a Promise; "await" it before running any queries.
+// Important concept: process.env holds environment variables in Node. Keeping
+//   the secret there means it never appears in the code or in git.
+export async function connectToDatabase() {
+  if (!process.env.MONGODB_URI) {
+    throw new Error("MONGODB_URI is not set. Add it to your .env file.");
+  }
+
+  // mongoose.connect() keeps a shared pool of connections that all models use.
+  // dbName picks which database inside the cluster to store the collections in.
+  await mongoose.connect(process.env.MONGODB_URI, { dbName: "healthcare_referrals" });
+}
