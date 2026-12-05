@@ -16,6 +16,7 @@ Records point at each other by id instead of copying each other's data:
     Patient --visitStats-->    VisitStats
     Appointment --patient-->   Patient
     Appointment --doctor-->    Doctor
+    Referral --patient, doctor--> Patient, Doctor
     Message (stands alone for now)
 
 MongoDB gives every record a unique id automatically, in the field "_id"
@@ -131,6 +132,18 @@ const messageSchema = new Schema(
   { timestamps: true },
 );
 
+// A doctor referring a patient to another doctor.
+const referralSchema = new Schema(
+  {
+    patient: { ...pointerTo("Patient"), required: true },
+    doctor: { ...pointerTo("Doctor"), required: true },
+    reason: String,
+    timeline: String,
+    status: { type: String, default: "sent" },
+  },
+  { timestamps: true },
+);
+
 const appointmentSchema = new Schema(
   {
     patient: { ...pointerTo("Patient"), required: true },
@@ -164,6 +177,7 @@ export const Patient = model("Patient", patientSchema);
 export const VisitStats = model("VisitStats", visitStatsSchema);
 export const Message = model("Message", messageSchema);
 export const Appointment = model("Appointment", appointmentSchema);
+export const Referral = model("Referral", referralSchema);
 
 // Purpose: connect this program to MongoDB.
 // Input: the MONGODB_URI environment variable (the secret connection string).

@@ -20,6 +20,12 @@ npm run build    # production build in dist/
 npm run preview  # serve the production build
 ```
 
+## Backend
+
+The `/refer` page reads and writes MongoDB through the Express API in `api.mjs`.
+Run `npm start` in the project root alongside `npm run dev` here. The other
+pages still use mock data.
+
 ## Pages
 
 | Route | Who | Screen | Pop-up | File (in `src/pages/`) |
