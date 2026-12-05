@@ -8,7 +8,6 @@ import { useEffect, useState } from 'react';
 import PatientFields, { BLANK_PATIENT, isComplete } from './PatientFields.jsx';
 import { DoctorLine, Shell, Warnings } from './ChatCards.jsx';
 import { api, apiGet } from '../lib/api.js';
-import { slotLabel } from '../lib/format.js';
 
 // The patient link's path, so it opens on whatever address this app runs at.
 function localPath(link) {
@@ -71,6 +70,8 @@ export default function ReferralForm({ card, conversationId, onPatch, onClose, o
 
   // With one doctor, they are shown once above the times.
   const only = options?.length && new Set(options.map((o) => o.doctor.id)).size === 1 ? options[0].doctor : null;
+  // Each doctor once, in the order of their first option.
+  const doctors = (options ?? []).filter((o, i, all) => all.findIndex((x) => x.doctor.id === o.doctor.id) === i);
   const ready = !!options?.length && isComplete(patient);
 
   const submit = (e) => {
@@ -84,18 +85,20 @@ export default function ReferralForm({ card, conversationId, onPatch, onClose, o
       {only && <DoctorLine doctor={only} />}
       {!options && !loadError && <p className="label">Loading open times...</p>}
       {options?.length === 0 && <p className="label">No open times in the next three weeks.</p>}
-      <ol className="my-3">
-        {options?.map((o, i) => (
-          <li key={o.option_id} className="border-t border-line-soft py-1.5 first:border-t-0">
-            <span className="wide mr-2 font-bold text-brand">{i + 1}</span>
-            <span className="font-semibold">{slotLabel(o.start)}</span>
-            {!only && <span className="label block pl-5">{o.doctor.name}, {o.doctor.specialty}, {o.doctor.location}</span>}
-            <div className="pl-5">
-              <Warnings option={{ ...o, takesPlan: !only && patient.insurance && o.doctor.insurance ? o.doctor.insurance.includes(patient.insurance) : undefined }} />
-            </div>
-          </li>
-        ))}
-      </ol>
+      {/* The times themselves are not shown here: the patient sees them in the
+          text. With several doctors, each is named once. */}
+      {!only && doctors.length > 0 && (
+        <ul className="my-3">
+          {doctors.map((o) => (
+            <li key={o.doctor.id} className="border-t border-line-soft py-1.5 first:border-t-0">
+              <span className="font-semibold">{o.doctor.name}</span>
+              <span className="label block">{[o.doctor.specialty, o.doctor.location].filter(Boolean).join(', ')}</span>
+              <Warnings option={{ ...o, takesPlan: patient.insurance && o.doctor.insurance ? o.doctor.insurance.includes(patient.insurance) : undefined }} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {only && <div className="mb-3"><Warnings option={{ withinTarget: options.some((o) => o.withinTarget === false) ? false : undefined }} /></div>}
 
       {result ? (
         <SendResult result={result} />
