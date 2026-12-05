@@ -6,18 +6,15 @@ declines it, and the database and the doctor's Google Calendar stay in step.
 
     patient picks a slot
       -> requestAppointmentFor()   Appointment "requested" + PENDING hold on calendar
-    doctor opens a link from the calendar event and answers
+    doctor answers in the app's Incoming patients page (referrals.mjs)
       -> respondToAppointment()    "confirmed" (hold becomes a real appointment)
                                    or "declined" (hold is deleted)
 
-Each Appointment has a random responseToken. The doctor's links carry it, and
-an answer without the right token is refused, so nobody can confirm or decline
-by guessing an appointment id.
+Each Appointment has a random responseToken, and an answer without the right
+token is refused, so nobody can confirm or decline by guessing an id.
 
 Needs in .env:
     GOOGLE_SERVICE_ACCOUNT_KEY  (used by calendar.mjs)
-    PUBLIC_BASE_URL             optional; where the server can be reached, used
-                                to build the links. Default http://localhost:3000
 
 FUNCTION DICTIONARY
 -------------------
@@ -31,7 +28,7 @@ requestAppointmentFor({ patientId, doctorId, slot })
 
 respondToAppointment(appointmentId, token, decision)
     Purpose: apply the doctor's answer.
-    Parameters: appointmentId, token (from the link), decision
+    Parameters: appointmentId, token (the appointment's responseToken), decision
                 ("confirm" or "decline")
     Returns: a Promise of { appointment, changed }. changed is false when the
              appointment had already been answered (nothing is done twice).
@@ -39,12 +36,8 @@ respondToAppointment(appointmentId, token, decision)
                   Appointment. Throws AppointmentLinkError if the id or token
                   is wrong.
 
-responseLinks(appointment)
-    Purpose: build the doctor's Confirm and Decline links for an appointment.
-    Returns: { confirmUrl, declineUrl }
-
 AppointmentLinkError
-    An Error subclass for a link whose appointment id or token is wrong.
+    An Error subclass for an answer whose appointment id or token is wrong.
 */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -59,24 +52,14 @@ export class AppointmentLinkError extends Error {
   }
 }
 
-export function responseLinks(appointment) {
-  const base = (process.env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/$/, "");
-  const path = `${base}/appointments/${appointment._id}`;
-  const token = encodeURIComponent(appointment.responseToken);
-  return {
-    confirmUrl: `${path}/confirm?token=${token}`,
-    declineUrl: `${path}/decline?token=${token}`,
-  };
-}
-
 export async function requestAppointmentFor({ patientId, doctorId, slot }) {
   const [patient, doctor] = await Promise.all([Patient.findById(patientId), Doctor.findById(doctorId)]);
   if (!patient) throw new Error("Patient not found.");
   if (!doctor) throw new Error("Doctor not found.");
   if (!doctor.calendarId) throw new Error(`Doctor ${doctor.name} has no calendarId.`);
 
-  // The record is built first because the links need its id, but it is only
-  // saved once the calendar hold exists, so a failure leaves nothing behind.
+  // The record is only saved once the calendar hold exists, so a failure
+  // leaves nothing behind.
   const appointment = new Appointment({
     patient: patient._id,
     doctor: doctor._id,
@@ -86,7 +69,7 @@ export async function requestAppointmentFor({ patientId, doctorId, slot }) {
     responseToken: randomBytes(24).toString("base64url"),
   });
 
-  const event = await requestAppointment(doctor, slot, responseLinks(appointment));
+  const event = await requestAppointment(doctor, slot);
   appointment.googleEventId = event.id;
 
   try {
