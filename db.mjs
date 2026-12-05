@@ -19,6 +19,8 @@ Records point at each other by id instead of copying each other's data:
     Referral --referringDoctor, doctor--> Doctor
     Referral --patient-->      Patient
     Referral --appointment-->  Appointment (once the patient picks a time)
+    Feedback --patient, doctor--> Patient, Doctor
+    Feedback --appointment-->  Appointment (optional)
     Message (stands alone for now)
 
 MongoDB gives every record a unique id automatically, in the field "_id"
@@ -83,11 +85,33 @@ Appointment
 Referral
     Represents: one doctor referring a patient to another doctor.
     Fields: referringDoctor, doctor (the specialist), patient, reason,
-            timeline, patientToken, appointment
+            timeline, patientToken, appointment, feedbackTextedAt
     Why: a referral exists before any time is picked. The patient opens a
          link carrying patientToken and picks a time, which creates the
          Appointment. The referral's status (sent / picked / approved) is
          read from that appointment; see referrals.mjs.
+         feedbackTextedAt is when the patient was texted the feedback form,
+         so they are never texted it twice.
+
+Feedback
+    Represents: what a patient said about one visit, once it is over.
+    Fields: patient, doctor, appointment (optional), rating (1 to 5 stars,
+            in half-star steps), comments
+    Why: one record per answered feedback form, so the patient's own words
+         are kept. feedback.mjs saves these and keeps Doctor.rating and
+         Doctor.ratingCount equal to the average and number of them.
+
+CONSTANT DICTIONARY
+-------------------
+MIN_RATING, MAX_RATING, RATING_STEP
+    The lowest and highest star rating a patient can give (1 and 5), and the
+    smallest step between two ratings (0.5, half a star).
+
+isRating(value)
+    Purpose: say whether a number is a rating a patient can give:
+             1, 1.5, 2, ... up to 5.
+    Parameters: value (anything)
+    Returns: true or false
 */
 
 // mongoose is a third-party library on top of the official MongoDB driver.
@@ -214,7 +238,46 @@ const referralSchema = new Schema(
     patientToken: { type: String, required: true, unique: true },
     // Set when the patient picks a time; cleared if the time is given up.
     appointment: pointerTo("Appointment"),
+    // When the follow-up text with the feedback form went out.
+    feedbackTextedAt: Date,
   },
+  { timestamps: true },
+);
+
+// The star scale on the patient's feedback form.
+export const MIN_RATING = 1;
+export const MAX_RATING = 5;
+// Patients can give half stars: 1, 1.5, 2, ... 5.
+export const RATING_STEP = 0.5;
+
+// Dividing by the step turns a valid rating into a whole number (3.5 -> 7).
+export const isRating = (value) =>
+  typeof value === "number" &&
+  value >= MIN_RATING &&
+  value <= MAX_RATING &&
+  Number.isInteger(value / RATING_STEP);
+
+const feedbackSchema = new Schema(
+  {
+    patient: { ...pointerTo("Patient"), required: true },
+    // The doctor the patient saw and is rating.
+    doctor: { ...pointerTo("Doctor"), required: true },
+    // The visit the feedback is about. Empty when feedback is entered by
+    // hand without an appointment.
+    appointment: pointerTo("Appointment"),
+    // "How was your experience with Dr X?" from 1 star (poor) to 5, in half
+    // stars: 3.5 is three and a half.
+    rating: {
+      type: Number,
+      required: true,
+      min: MIN_RATING,
+      max: MAX_RATING,
+      validate: { validator: isRating, message: "rating must be 1 to 5 stars in half-star steps" },
+    },
+    // Anything else the patient wants to say. Optional.
+    comments: { type: String, trim: true, maxlength: 2000 },
+  },
+  // createdAt is when the patient sent the form.
   { timestamps: true },
 );
 
@@ -226,6 +289,7 @@ export const VisitStats = model("VisitStats", visitStatsSchema);
 export const Message = model("Message", messageSchema);
 export const Appointment = model("Appointment", appointmentSchema);
 export const Referral = model("Referral", referralSchema);
+export const Feedback = model("Feedback", feedbackSchema);
 
 // Purpose: connect this program to MongoDB.
 // Input: the MONGODB_URI environment variable (the secret connection string).
